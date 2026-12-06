@@ -1,0 +1,205 @@
+{
+  "$schema": "https://json.schemastore.org/web-app-manifest.json",
+  "id": "/",
+  "name": "Estehtian Studio",
+  "short_name": "Estehtian",
+  "description": "Automated TikTok Konten Posting",
+  "lang": "id",
+  "dir": "ltr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": [
+    "window-controls-overlay",
+    "standalone",
+    "minimal-ui"
+  ],
+  "orientation": "any",
+  "theme_color": "#05070e",
+  "background_color": "#05070e",
+  "categories": [
+    "productivity",
+    "social",
+    "business"
+  ],
+  "prefer_related_applications": false,
+  "related_applications": [],
+  "launch_handler": {
+    "client_mode": [
+      "navigate-existing",
+      "auto"
+    ]
+  },
+  "edge_side_panel": {
+    "preferred_width": 480
+  },
+  "scope_extensions": [
+    {
+      "type": "origin",
+      "origin": "https://ais-pre-gnhyntxycvg26zdkrdpvyq-389375801859.asia-northeast1.run.app"
+    }
+  ],
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/pwa-monochrome-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "monochrome"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/og-cover.png",
+      "sizes": "1200x630",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "Estehtian Studio · AUTOTIKTOK Desktop Workspace"
+    },
+    {
+      "src": "/screenshot-mobile.png",
+      "sizes": "540x960",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Estehtian Studio · AUTOTIKTOK Android Mobile"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Studio Konten",
+      "short_name": "Studio",
+      "description": "Buat ide, naskah, caption, dan hashtag TikTok",
+      "url": "/?section=ai-studio",
+      "icons": [
+        {
+          "src": "/pwa-192x192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Antrean Konten",
+      "short_name": "Antrean",
+      "description": "Kelola dan jadwalkan konten TikTok",
+      "url": "/?section=auto-queue",
+      "icons": [
+        {
+          "src": "/pwa-192x192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Posting TikTok",
+      "short_name": "Posting",
+      "description": "Publikasi langsung ke akun TikTok resmi",
+      "url": "/?section=auto-tiktok",
+      "icons": [
+        {
+          "src": "/pwa-192x192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ],
+  "share_target": {
+    "action": "/share-target",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url",
+      "files": [
+        {
+          "name": "media",
+          "accept": [
+            "video/mp4",
+            "video/quicktime",
+            "image/*",
+            "text/plain"
+          ]
+        }
+      ]
+    }
+  },
+  "file_handlers": [
+    {
+      "action": "/?section=auto-tiktok",
+      "accept": {
+        "video/mp4": [
+          ".mp4"
+        ],
+        "video/quicktime": [
+          ".mov"
+        ],
+        "text/plain": [
+          ".txt"
+        ]
+      }
+    }
+  ],
+  "protocol_handlers": [
+    {
+      "protocol": "web+autotiktok",
+      "url": "/?section=ai-studio&protocol=%s"
+    }
+  ],
+  "note_taking": {
+    "new_note_url": "/?section=ai-studio&note=new"
+  },
+  "widgets": [
+    {
+      "name": "AUTOTIKTOK Studio",
+      "short_name": "AUTOTIKTOK",
+      "description": "Ringkasan studio konten TikTok otomatis",
+      "tag": "autotiktok-studio",
+      "template": "autotiktok-studio-template",
+      "ms_ac_template": "/widgets/studio-template.json",
+      "data": "/widgets/studio-data.json",
+      "type": "application/json",
+      "screenshots": [
+        {
+          "src": "/og-cover.png",
+          "sizes": "1200x630",
+          "label": "AUTOTIKTOK Studio Widget"
+        }
+      ],
+      "icons": [
+        {
+          "src": "/pwa-192x192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ],
+      "auth": false,
+      "update": 86400
+    }
+  ]
+}
