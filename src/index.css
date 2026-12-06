@@ -1,0 +1,368 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    color: #f8fafc;
+    background-color: #04060d;
+    color-scheme: dark;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+  }
+
+  option {
+    background-color: #090e1c;
+    color: #f1f5f9;
+  }
+}
+
+.futuristic-grid {
+  background-image:
+    linear-gradient(to right, rgba(34, 211, 238, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(56, 189, 248, 0.05) 1px, transparent 1px);
+  background-size: 44px 44px;
+}
+
+@property --tiktok-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 135deg;
+}
+
+@keyframes tiktok-neon-spin {
+  0% {
+    --tiktok-angle: 0deg;
+  }
+  100% {
+    --tiktok-angle: 360deg;
+  }
+}
+
+/* Animated Glowing Neon TikTok-Version Frame Borders (#25F4EE Cyan · #FFFFFF Spark · #FE2C55 Red) */
+.futuristic-panel,
+.neon-frame {
+  border: 1.5px solid transparent;
+  background:
+    linear-gradient(155deg, rgba(10, 14, 26, 0.95) 0%, rgba(5, 7, 15, 0.98) 100%) padding-box,
+    conic-gradient(
+      from var(--tiktok-angle, 135deg),
+      #25f4ee 0deg,
+      #25f4ee 115deg,
+      rgba(255, 255, 255, 0.94) 160deg,
+      #fe2c55 205deg,
+      #fe2c55 305deg,
+      rgba(255, 255, 255, 0.88) 340deg,
+      #25f4ee 360deg
+    ) border-box;
+  box-shadow:
+    -2px -2px 18px -6px rgba(37, 244, 238, 0.42),
+    2px 2px 18px -6px rgba(254, 44, 85, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  animation: tiktok-neon-spin 5.5s linear infinite;
+}
+
+.futuristic-panel-neon {
+  border: 2px solid transparent;
+  background:
+    linear-gradient(155deg, rgba(11, 16, 30, 0.95) 0%, rgba(6, 8, 18, 0.98) 100%) padding-box,
+    conic-gradient(
+      from var(--tiktok-angle, 135deg),
+      #25f4ee 0deg,
+      #00f2ea 110deg,
+      #ffffff 158deg,
+      #fe2c55 202deg,
+      #ff0050 305deg,
+      #ffffff 342deg,
+      #25f4ee 360deg
+    ) border-box;
+  box-shadow:
+    -3px -3px 26px -5px rgba(37, 244, 238, 0.52),
+    3px 3px 26px -5px rgba(254, 44, 85, 0.52),
+    inset 0 0 18px -8px rgba(37, 244, 238, 0.22);
+  animation: tiktok-neon-spin 4.2s linear infinite;
+}
+
+/* Animated Glowing Neon TikTok Button Borders */
+.neon-btn {
+  border: 1.5px solid transparent;
+  background:
+    linear-gradient(145deg, rgba(10, 15, 28, 0.96) 0%, rgba(6, 9, 18, 0.99) 100%) padding-box,
+    conic-gradient(
+      from var(--tiktok-angle, 135deg),
+      #25f4ee 0deg,
+      #25f4ee 115deg,
+      #ffffff 160deg,
+      #fe2c55 205deg,
+      #fe2c55 305deg,
+      #ffffff 342deg,
+      #25f4ee 360deg
+    ) border-box;
+  box-shadow:
+    -2px -2px 15px -4px rgba(37, 244, 238, 0.48),
+    2px 2px 15px -4px rgba(254, 44, 85, 0.48);
+  animation: tiktok-neon-spin 3.6s linear infinite;
+  transition: transform 0.16s ease, box-shadow 0.2s ease, filter 0.2s ease;
+}
+
+.neon-btn:hover:not(:disabled) {
+  background:
+    linear-gradient(145deg, rgba(14, 20, 38, 0.97) 0%, rgba(8, 12, 24, 0.99) 100%) padding-box,
+    conic-gradient(
+      from var(--tiktok-angle, 135deg),
+      #67f9f4 0deg,
+      #25f4ee 110deg,
+      #ffffff 160deg,
+      #ff4d72 205deg,
+      #fe2c55 305deg,
+      #ffffff 342deg,
+      #67f9f4 360deg
+    ) border-box;
+  box-shadow:
+    -2px -2px 22px -2px rgba(37, 244, 238, 0.72),
+    2px 2px 22px -2px rgba(254, 44, 85, 0.72);
+  animation-duration: 1.9s;
+}
+
+.neon-btn-primary {
+  border: 1.5px solid transparent;
+  background:
+    linear-gradient(135deg, rgba(9, 18, 34, 0.96) 0%, rgba(18, 9, 20, 0.97) 100%) padding-box,
+    conic-gradient(
+      from var(--tiktok-angle, 135deg),
+      #25f4ee 0deg,
+      #00f2ea 110deg,
+      #ffffff 158deg,
+      #fe2c55 202deg,
+      #ff0050 305deg,
+      #ffffff 342deg,
+      #25f4ee 360deg
+    ) border-box;
+  box-shadow:
+    -2px -2px 20px -3px rgba(37, 244, 238, 0.62),
+    2px 2px 20px -3px rgba(254, 44, 85, 0.62),
+    inset 0 0 14px -6px rgba(37, 244, 238, 0.25);
+  animation: tiktok-neon-spin 2.8s linear infinite;
+  transition: transform 0.16s ease, box-shadow 0.2s ease;
+}
+
+.neon-btn-primary:hover:not(:disabled) {
+  background:
+    linear-gradient(135deg, rgba(12, 24, 46, 0.97) 0%, rgba(24, 11, 24, 0.98) 100%) padding-box,
+    conic-gradient(
+      from var(--tiktok-angle, 135deg),
+      #80fbf7 0deg,
+      #25f4ee 105deg,
+      #ffffff 158deg,
+      #ff5c7d 202deg,
+      #fe2c55 305deg,
+      #ffffff 342deg,
+      #80fbf7 360deg
+    ) border-box;
+  box-shadow:
+    -3px -3px 26px -1px rgba(37, 244, 238, 0.78),
+    3px 3px 26px -1px rgba(254, 44, 85, 0.78),
+    inset 0 0 18px -4px rgba(37, 244, 238, 0.32);
+  animation-duration: 1.5s;
+}
+
+.neon-btn-danger {
+  border: 1.5px solid transparent;
+  background:
+    linear-gradient(145deg, rgba(28, 10, 14, 0.96) 0%, rgba(16, 6, 9, 0.99) 100%) padding-box,
+    conic-gradient(
+      from var(--tiktok-angle, 135deg),
+      #fe2c55 0deg,
+      #ff5c7d 110deg,
+      rgba(255, 255, 255, 0.85) 160deg,
+      #ef4444 205deg,
+      #dc2626 305deg,
+      rgba(255, 255, 255, 0.78) 342deg,
+      #fe2c55 360deg
+    ) border-box;
+  box-shadow: 0 0 18px -4px rgba(254, 44, 85, 0.52);
+  animation: tiktok-neon-spin 3.4s linear infinite;
+  transition: box-shadow 0.2s ease;
+}
+
+.neon-btn-danger:hover:not(:disabled) {
+  box-shadow: 0 0 24px -2px rgba(254, 44, 85, 0.74);
+  animation-duration: 1.8s;
+}
+
+.neon-btn-muted {
+  border: 1.5px solid transparent;
+  background:
+    linear-gradient(145deg, rgba(9, 13, 24, 0.9) 0%, rgba(5, 8, 16, 0.95) 100%) padding-box,
+    conic-gradient(
+      from var(--tiktok-angle, 135deg),
+      rgba(37, 244, 238, 0.46) 0deg,
+      rgba(37, 244, 238, 0.42) 115deg,
+      rgba(255, 255, 255, 0.42) 160deg,
+      rgba(254, 44, 85, 0.46) 205deg,
+      rgba(254, 44, 85, 0.42) 305deg,
+      rgba(255, 255, 255, 0.36) 342deg,
+      rgba(37, 244, 238, 0.46) 360deg
+    ) border-box;
+  box-shadow:
+    -1px -1px 10px -5px rgba(37, 244, 238, 0.26),
+    1px 1px 10px -5px rgba(254, 44, 85, 0.26);
+  animation: tiktok-neon-spin 6.5s linear infinite;
+  transition: box-shadow 0.2s ease, background 0.2s ease;
+}
+
+.neon-btn-muted:hover:not(:disabled) {
+  background:
+    linear-gradient(145deg, rgba(12, 18, 34, 0.96) 0%, rgba(7, 10, 20, 0.99) 100%) padding-box,
+    conic-gradient(
+      from var(--tiktok-angle, 135deg),
+      #25f4ee 0deg,
+      #25f4ee 115deg,
+      #ffffff 160deg,
+      #fe2c55 205deg,
+      #fe2c55 305deg,
+      #ffffff 342deg,
+      #25f4ee 360deg
+    ) border-box;
+  box-shadow:
+    -2px -2px 16px -4px rgba(37, 244, 238, 0.48),
+    2px 2px 16px -4px rgba(254, 44, 85, 0.48);
+  animation-duration: 2.6s;
+}
+
+/* Single-Color Crisp Text (No violet/pink gradient) */
+.neon-text-gradient,
+.neon-text-cyan,
+.neon-text-rose,
+.neon-text-fuchsia {
+  background-image: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  color: #67e8f9;
+  -webkit-text-fill-color: #67e8f9;
+  text-shadow: 0 0 10px rgba(34, 211, 238, 0.32);
+  filter: none;
+}
+
+/* Animated TikTok Neon Input Borders */
+.neon-input {
+  border: 1.5px solid transparent;
+  background:
+    linear-gradient(155deg, rgba(8, 12, 24, 0.96), rgba(5, 7, 15, 0.98)) padding-box,
+    conic-gradient(
+      from var(--tiktok-angle, 135deg),
+      rgba(37, 244, 238, 0.55) 0deg,
+      rgba(37, 244, 238, 0.48) 120deg,
+      rgba(255, 255, 255, 0.48) 165deg,
+      rgba(254, 44, 85, 0.55) 210deg,
+      rgba(254, 44, 85, 0.48) 310deg,
+      rgba(37, 244, 238, 0.55) 360deg
+    ) border-box;
+  box-shadow:
+    -1px -1px 12px -6px rgba(37, 244, 238, 0.28),
+    1px 1px 12px -6px rgba(254, 44, 85, 0.28);
+}
+
+.neon-input:focus {
+  outline: none;
+  background:
+    linear-gradient(155deg, rgba(11, 16, 32, 0.98), rgba(6, 9, 20, 0.99)) padding-box,
+    conic-gradient(
+      from var(--tiktok-angle, 135deg),
+      #25f4ee 0deg,
+      #25f4ee 115deg,
+      #ffffff 160deg,
+      #fe2c55 205deg,
+      #fe2c55 305deg,
+      #ffffff 342deg,
+      #25f4ee 360deg
+    ) border-box;
+  box-shadow:
+    -2px -2px 18px -4px rgba(37, 244, 238, 0.58),
+    2px 2px 18px -4px rgba(254, 44, 85, 0.58);
+  animation: tiktok-neon-spin 3s linear infinite;
+}
+
+.neon-border-glow {
+  box-shadow:
+    -2px -2px 20px -4px rgba(37, 244, 238, 0.48),
+    2px 2px 20px -4px rgba(254, 44, 85, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+@keyframes neon-marquee-scroll {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.animate-neon-marquee {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  animation: neon-marquee-scroll 34s linear infinite;
+}
+
+.neon-marquee-container:hover .animate-neon-marquee {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-neon-marquee,
+  .futuristic-panel,
+  .neon-frame,
+  .futuristic-panel-neon,
+  .neon-btn,
+  .neon-btn-primary,
+  .neon-btn-danger,
+  .neon-btn-muted,
+  .neon-input:focus {
+    animation: none !important;
+  }
+
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.wco-titlebar {
+  -webkit-app-region: drag;
+  app-region: drag;
+  padding-left: max(1.5rem, env(titlebar-area-x, 1.5rem));
+  padding-right: max(1.5rem, calc(100% - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100%)));
+  min-height: max(4rem, env(titlebar-area-height, 4rem));
+}
+
+.wco-no-drag {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+.app-shell-dvh {
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+.android-safe-bottom {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+}
+
+html, body {
+  overscroll-behavior-y: contain;
+  -webkit-tap-highlight-color: transparent;
+}
