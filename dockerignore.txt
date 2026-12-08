@@ -1,0 +1,16 @@
+.git
+.gitignore
+.env
+.env.*
+node_modules
+dist
+build
+coverage
+*.log
+.DS_Store
+DRAFT_firestore.rules
+firestore.rules.test.ts
+security_spec.md
+walkthrough.md
+Dockerfile
+.dockerignore
