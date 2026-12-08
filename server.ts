@@ -291,13 +291,43 @@ function getTikTokClientCredentials(): { clientKey: string; clientSecret: string
   return { clientKey, clientSecret };
 }
 
-function getTikTokRedirectUri(): string {
+function getConfiguredAppOrigin(): string {
   const rawAppUrl = (process.env.APP_URL || '').trim();
-  const baseUrl =
-    rawAppUrl && rawAppUrl !== 'MY_APP_URL' && /^https?:\/\//i.test(rawAppUrl)
-      ? rawAppUrl.replace(/\/+$/, '')
-      : `http://localhost:${PORT}`;
-  return `${baseUrl}/api/tiktok/oauth/callback`;
+  if (!rawAppUrl || rawAppUrl === 'MY_APP_URL') {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('APP_URL must be configured as an HTTPS origin in production.');
+    }
+    return `http://localhost:${PORT}`;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(rawAppUrl);
+  } catch {
+    throw new Error('APP_URL must be a valid HTTPS origin.');
+  }
+
+  const isLocalDevelopment =
+    process.env.NODE_ENV !== 'production' &&
+    parsed.protocol === 'http:' &&
+    (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1');
+
+  if (
+    parsed.username ||
+    parsed.password ||
+    parsed.pathname !== '/' ||
+    parsed.search ||
+    parsed.hash ||
+    (parsed.protocol !== 'https:' && !isLocalDevelopment)
+  ) {
+    throw new Error('APP_URL must be an HTTPS origin (HTTP is allowed only for local development).');
+  }
+
+  return parsed.origin;
+}
+
+function getTikTokRedirectUri(): string {
+  return `${getConfiguredAppOrigin()}/api/tiktok/oauth/callback`;
 }
 
 function createPkcePair(): { codeVerifier: string; codeChallenge: string } {
@@ -328,27 +358,42 @@ function isTrustedOriginString(origin: string): boolean {
   if (!origin) return false;
   try {
     const parsed = new URL(origin);
-    const host = parsed.hostname.toLowerCase();
-    return (
-      (parsed.protocol === 'https:' && host.endsWith('.run.app')) ||
-      ((parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
-        (host === 'localhost' || host === '127.0.0.1'))
-    );
+    if (parsed.origin !== origin) return false;
+
+    const configuredOrigins = [
+      process.env.APP_URL || '',
+      ...(process.env.ALLOWED_APP_ORIGINS || '').split(','),
+    ];
+
+    return configuredOrigins.some((candidate) => {
+      if (!candidate.trim()) return false;
+      try {
+        const configured = new URL(candidate.trim());
+        const isLocalDevelopment =
+          process.env.NODE_ENV !== 'production' &&
+          configured.protocol === 'http:' &&
+          (configured.hostname === 'localhost' || configured.hostname === '127.0.0.1');
+        const isAllowedProtocol = configured.protocol === 'https:' || isLocalDevelopment;
+        return (
+          isAllowedProtocol &&
+          !configured.username &&
+          !configured.password &&
+          configured.pathname === '/' &&
+          !configured.search &&
+          !configured.hash &&
+          configured.origin === parsed.origin
+        );
+      } catch {
+        return false;
+      }
+    });
   } catch {
     return false;
   }
 }
 
 function getDefaultAppOrigin(): string {
-  const rawAppUrl = (process.env.APP_URL || '').trim();
-  if (rawAppUrl && rawAppUrl !== 'MY_APP_URL' && /^https?:\/\//i.test(rawAppUrl)) {
-    try {
-      return new URL(rawAppUrl).origin;
-    } catch {
-      // Fallback below
-    }
-  }
-  return `http://localhost:${PORT}`;
+  return getConfiguredAppOrigin();
 }
 
 function toScriptSafeJson(value: unknown): string {
