@@ -20,10 +20,8 @@ test('bounded string array validator checks every supported element slot', () =>
   assert.match(rootRules, /function isBoundedStringArray\(arr, maxLen\)/);
   assert.match(rootRules, /maxLen <= 15/);
   for (let index = 0; index < 15; index += 1) {
-    const slotGuard = new RegExp(
-      String.raw`arr\\.size\\(\\) <= ${index} \\|\\| \\(arr\\[${index}\\] is string && arr\\[${index}\\]\\.size\\(\\) <= 280\\)`,
-    );
-    assert.match(rootRules, slotGuard, `array element ${index} must be type- and length-checked`);
+    const slotGuard = `arr.size() <= ${index} || (arr[${index}] is string && arr[${index}].size() <= 280)`;
+    assert.ok(rootRules.includes(slotGuard), `array element ${index} must be type- and length-checked`);
   }
 });
 
