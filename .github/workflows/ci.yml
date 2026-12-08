@@ -40,5 +40,8 @@ jobs:
       - name: Firestore rules static tests
         run: npm run test:rules
 
+      - name: Server origin security tests
+        run: npm run test:security
+
       - name: Production build
         run: npm run build
