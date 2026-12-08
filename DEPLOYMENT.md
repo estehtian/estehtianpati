@@ -18,7 +18,7 @@ The Dockerfile uses a build stage and a production-only runtime stage. Cloud Run
 
 ## Required Cloud Run configuration
 
-Set `NODE_ENV=production` and `APP_URL=https://YOUR_HOSTING_DOMAIN`.
+Set `NODE_ENV=production` and `APP_URL=https://YOUR_HOSTING_DOMAIN`. Optional additional exact origins can be listed in `ALLOWED_APP_ORIGINS` as a comma-separated HTTPS origin allowlist for approved staging domains.
 
 Store these values in Secret Manager and expose them to the service as secrets:
 - `GEMINI_API_KEY`
