@@ -42,12 +42,13 @@ Set `APP_URL` to the same HTTPS origin. Do not use an HTTP production callback o
 ## Production release blockers
 
 This repository is not yet approved for production deployment. Resolve and test these items first:
-1. Replace in-memory TikTok OAuth state and token sessions with durable storage. Encrypt access and refresh tokens at rest and consume OAuth state atomically.
-2. Replace per-instance in-memory rate limiting with a shared limit store or an explicitly documented edge protection strategy.
-3. Pin webhook outbound connections to the validated DNS result (or use a controlled egress proxy) to address DNS rebinding.
-4. Add a reviewed Content Security Policy and verify OAuth popup behavior on the final Hosting domain.
-5. Run Firestore Rules Emulator tests, runtime tests, and end-to-end regression tests for login, Gemini, TikTok, webhooks, and existing dashboard features.
-6. Verify the active Firebase project, Firestore database, deployed Rules, authorized domains, API key restrictions, billing, quotas, and backup/restore procedure.
+1. Resolve dependency peer conflicts: the current lockfile pins esbuild 0.25 while the resolved Vite 8.4 package expects optional esbuild 0.27/0.28, and TypeScript 7 is outside the installed Firebase ESLint plugin's TypeScript peer range. Regenerate and test the lockfile with compatible versions, then remove the temporary `--legacy-peer-deps` flags from CI and Docker.
+2. Replace in-memory TikTok OAuth state and token sessions with durable storage. Encrypt access and refresh tokens at rest and consume OAuth state atomically.
+3. Replace per-instance in-memory rate limiting with a shared limit store or an explicitly documented edge protection strategy.
+4. Pin webhook outbound connections to the validated DNS result (or use a controlled egress proxy) to address DNS rebinding.
+5. Add a reviewed Content Security Policy and verify OAuth popup behavior on the final Hosting domain.
+6. Run Firestore Rules Emulator tests, runtime tests, and end-to-end regression tests for login, Gemini, TikTok, webhooks, and existing dashboard features.
+7. Verify the active Firebase project, Firestore database, deployed Rules, authorized domains, API key restrictions, billing, quotas, and backup/restore procedure.
 
 ## Release safety
 
