@@ -485,6 +485,7 @@ async function startServer() {
     '/security_spec.md',
     '/walkthrough.md',
     '/metadata.json',
+    '/dockerfile',
   ]);
 
   app.use((req: Request, res: Response, next: NextFunction) => {
@@ -546,6 +547,18 @@ async function startServer() {
       webApps.push({ web_app_identity: `${rawAppUrl}/` });
     }
     res.type('application/json').json({ web_apps: webApps });
+  });
+
+  app.get('/.well-known/assetlinks.json', (_req: Request, res: Response) => {
+    const assetLinksPath =
+      process.env.NODE_ENV === 'production'
+        ? path.resolve(__dirname, 'dist', '.well-known', 'assetlinks.json')
+        : path.resolve(__dirname, 'public', '.well-known', 'assetlinks.json');
+    if (!fs.existsSync(assetLinksPath)) {
+      res.status(404).json({ error: 'Not found.' });
+      return;
+    }
+    res.type('application/json').sendFile(assetLinksPath);
   });
 
   app.post('/share-target', (_req: Request, res: Response) => {

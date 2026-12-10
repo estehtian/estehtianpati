@@ -27,7 +27,7 @@ export const translations = {
       signInBtn: 'Sign in with Google',
       connecting: 'Connecting...',
       signingIn: 'Signing in...',
-      kicker: 'AUTOTIKTOK Platform',
+      kicker: 'AUTOTIKTOK Estehtian PATI',
       headline: 'AUTOTIKTOK Studio',
       subhead: '',
       continueGoogle: 'Continue with Google',
@@ -46,6 +46,7 @@ export const translations = {
         { title: 'AUTOTIKTOK Automation', meta: '' },
       ],
       marqueeItems: [
+        'AUTOTIKTOK Estehtian PATI',
         'AUTOTIKTOK Platform',
         'A. AUTOTIKTOK CORE',
         'B. AUTOTIKTOK STUDIO',
@@ -548,7 +549,7 @@ export const translations = {
       signInBtn: 'Masuk dengan Google',
       connecting: 'Menghubungkan...',
       signingIn: 'Sedang masuk...',
-      kicker: 'Platform AUTOTIKTOK',
+      kicker: 'AUTOTIKTOK Estehtian PATI',
       headline: 'AUTOTIKTOK Studio',
       subhead: '',
       continueGoogle: 'Lanjutkan dengan Google',
@@ -567,6 +568,7 @@ export const translations = {
         { title: 'AUTOTIKTOK Automation', meta: '' },
       ],
       marqueeItems: [
+        'AUTOTIKTOK Estehtian PATI',
         'Platform AUTOTIKTOK',
         'A. AUTOTIKTOK CORE',
         'B. AUTOTIKTOK STUDIO',

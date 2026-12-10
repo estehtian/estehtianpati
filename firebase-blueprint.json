@@ -1,0 +1,370 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated creator profile, system configuration, and TikTok posting defaults.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "handle": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "defaultTimezone": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "preferredLanguage": {
+          "type": "string",
+          "enum": ["en", "id"]
+        },
+        "defaultDurationSec": {
+          "type": "integer"
+        },
+        "defaultHookStyle": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "defaultWebhookUrl": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "tiktokPublishMode": {
+          "type": "string",
+          "enum": ["direct_post", "inbox_draft", "webhook_relay"]
+        },
+        "tiktokPrivacyLevel": {
+          "type": "string",
+          "enum": ["PUBLIC_TO_EVERYONE", "MUTUAL_FOLLOW_FRIENDS", "SELF_ONLY"]
+        },
+        "tiktokAllowDuet": {
+          "type": "boolean"
+        },
+        "tiktokAllowStitch": {
+          "type": "boolean"
+        },
+        "tiktokAllowComments": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "defaultTimezone", "createdAt", "updatedAt"]
+    },
+    "AutomationWorkflow": {
+      "title": "AutomationWorkflow",
+      "description": "Configured TikTok content automation rule and dispatch target.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "niche": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "triggerType": {
+          "type": "string",
+          "enum": ["schedule", "trend_alert", "comment_keyword"]
+        },
+        "cadenceLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "targetDurationSec": {
+          "type": "integer"
+        },
+        "hookStyle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "ctaTemplate": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "webhookUrl": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "coverKey": {
+          "type": "string",
+          "enum": ["studio", "product", "workflow"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "paused", "draft"]
+        },
+        "runCount": {
+          "type": "integer"
+        },
+        "lastRunAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "niche",
+        "triggerType",
+        "cadenceLabel",
+        "targetDurationSec",
+        "hookStyle",
+        "ctaTemplate",
+        "coverKey",
+        "status",
+        "runCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TikTokPost": {
+      "title": "TikTokPost",
+      "description": "Generated and scheduled vertical video script package in the publishing queue.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "automationId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "niche": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "hook": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 280
+        },
+        "hookVariants": {
+          "type": "array"
+        },
+        "scriptBody": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 4000
+        },
+        "visualCues": {
+          "type": "array"
+        },
+        "caption": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "hashtags": {
+          "type": "array"
+        },
+        "audioDirection": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "durationSec": {
+          "type": "integer"
+        },
+        "scheduledFor": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "coverKey": {
+          "type": "string",
+          "enum": ["studio", "product", "workflow"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "scheduled", "published", "archived"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "niche",
+        "hook",
+        "hookVariants",
+        "scriptBody",
+        "visualCues",
+        "caption",
+        "hashtags",
+        "audioDirection",
+        "durationSec",
+        "coverKey",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ReplyRule": {
+      "title": "ReplyRule",
+      "description": "Keyword-triggered TikTok comment and DM reply template.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "keyword": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "matchMode": {
+          "type": "string",
+          "enum": ["exact", "contains"]
+        },
+        "publicReply": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "dmFollowUp": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "keyword", "matchMode", "publicReply", "dmFollowUp", "isActive", "createdAt", "updatedAt"]
+    },
+    "AutomationRun": {
+      "title": "AutomationRun",
+      "description": "Immutable log entry for a user-triggered automation run, AI generation, or TikTok/webhook dispatch.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "automationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "automationName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "actionType": {
+          "type": "string",
+          "enum": ["ai_generate", "webhook_dispatch", "reply_draft", "tiktok_dispatch"]
+        },
+        "outcome": {
+          "type": "string",
+          "enum": ["succeeded", "failed"]
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "postId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "automationId", "automationName", "actionType", "outcome", "summary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Creator account document containing PII (email) and Core/TikTok configuration; strictly owner-only."
+    },
+    "/users/{userId}/automations/{automationId}": {
+      "schema": { "$ref": "#/entities/AutomationWorkflow" },
+      "description": "User-owned TikTok automation workflows."
+    },
+    "/users/{userId}/posts/{postId}": {
+      "schema": { "$ref": "#/entities/TikTokPost" },
+      "description": "User-owned TikTok video script and publishing queue items."
+    },
+    "/users/{userId}/replyRules/{ruleId}": {
+      "schema": { "$ref": "#/entities/ReplyRule" },
+      "description": "User-owned comment keyword and DM reply automation rules."
+    },
+    "/users/{userId}/runs/{runId}": {
+      "schema": { "$ref": "#/entities/AutomationRun" },
+      "description": "User-owned immutable log of automation executions, AI Studio runs, and TikTok/webhook dispatches."
+    }
+  }
+}

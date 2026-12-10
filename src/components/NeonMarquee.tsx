@@ -13,7 +13,13 @@ export function NeonMarquee({ items }: NeonMarqueeProps) {
     >
       {safeItems.map((text, idx) => (
         <span key={`${copyIndex}-${idx}`} className="inline-flex items-center gap-8 whitespace-nowrap">
-          <span className="text-xs font-mono font-semibold tracking-wider neon-text-gradient">
+          <span
+            className={`text-xs font-mono tracking-wider ${
+              text === 'AUTOTIKTOK Estehtian PATI'
+                ? 'font-bold animated-rainbow-text'
+                : 'font-semibold neon-text-gradient'
+            }`}
+          >
             {text}
           </span>
           <span

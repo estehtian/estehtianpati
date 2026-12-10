@@ -53,6 +53,7 @@ export default defineConfig(() => {
           'security_spec.md',
           'firebase-blueprint.json',
           'firestore.rules.test.ts',
+          'Dockerfile',
         ],
       },
     },

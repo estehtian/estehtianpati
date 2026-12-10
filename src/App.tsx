@@ -514,6 +514,7 @@ function WorkspaceApp() {
 
   const workspaceMarqueeItems = useMemo(() => {
     const liveItems: string[] = [
+      'AUTOTIKTOK Estehtian PATI',
       `${t.brand} · ${profile?.handle || '@creator'}`,
       `${t.dashboard.activePipelines}: ${metrics.activeCount}`,
       `${t.coreDashboard.kpiQueue}: ${posts.length}`,

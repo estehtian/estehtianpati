@@ -106,7 +106,9 @@ export function CoreDashboardView({
         className="futuristic-panel-neon rounded-2xl p-6 lg:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6"
       >
         <div className="space-y-1.5 max-w-2xl">
-          <p className="text-xs font-mono tracking-wider neon-text-gradient">{t.groups.core}</p>
+          <p className="text-sm font-mono font-bold tracking-wider animated-rainbow-text">
+            AUTOTIKTOK Estehtian PATI
+          </p>
           <h2 className="text-2xl lg:text-3xl font-bold tracking-tight neon-text-gradient [text-wrap:balance]">
             {t.coreDashboard.heroTitle}
           </h2>

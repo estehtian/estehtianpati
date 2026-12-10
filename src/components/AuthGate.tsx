@@ -115,7 +115,7 @@ export function AuthGate({ language, onLanguageChange, onSignIn, errorMessage }:
           >
             <div>
               <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-                <p className="text-xs font-mono tracking-wide neon-text-gradient">
+                <p className="text-sm font-mono font-bold tracking-wider animated-rainbow-text">
                   {t.auth.kicker}
                 </p>
 

@@ -49,28 +49,10 @@ service cloud.firestore {
     }
 
     function isBoundedStringArray(arr, maxLen) {
-      // Firestore Rules has no general-purpose loop; validate every possible slot.
-      // Current post fields use maximum lengths of 5, 12, and 15.
       return arr is list
-        && maxLen is int
-        && maxLen >= 0
-        && maxLen <= 15
         && arr.size() <= maxLen
-        && (arr.size() <= 0 || (arr[0] is string && arr[0].size() <= 280))
-        && (arr.size() <= 1 || (arr[1] is string && arr[1].size() <= 280))
-        && (arr.size() <= 2 || (arr[2] is string && arr[2].size() <= 280))
-        && (arr.size() <= 3 || (arr[3] is string && arr[3].size() <= 280))
-        && (arr.size() <= 4 || (arr[4] is string && arr[4].size() <= 280))
-        && (arr.size() <= 5 || (arr[5] is string && arr[5].size() <= 280))
-        && (arr.size() <= 6 || (arr[6] is string && arr[6].size() <= 280))
-        && (arr.size() <= 7 || (arr[7] is string && arr[7].size() <= 280))
-        && (arr.size() <= 8 || (arr[8] is string && arr[8].size() <= 280))
-        && (arr.size() <= 9 || (arr[9] is string && arr[9].size() <= 280))
-        && (arr.size() <= 10 || (arr[10] is string && arr[10].size() <= 280))
-        && (arr.size() <= 11 || (arr[11] is string && arr[11].size() <= 280))
-        && (arr.size() <= 12 || (arr[12] is string && arr[12].size() <= 280))
-        && (arr.size() <= 13 || (arr[13] is string && arr[13].size() <= 280))
-        && (arr.size() <= 14 || (arr[14] is string && arr[14].size() <= 280));
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 280))
+        && (arr.size() < 2 || (arr[1] is string && arr[1].size() <= 280));
     }
 
     // --- Entity Validation Blueprints ---

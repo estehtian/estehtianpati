@@ -251,6 +251,36 @@
   filter: none;
 }
 
+@keyframes rainbow-text-flow {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
+}
+
+.animated-rainbow-text {
+  display: inline-block;
+  background-image: linear-gradient(
+    90deg,
+    #25f4ee 0%,
+    #34d399 18%,
+    #facc15 36%,
+    #fb923c 54%,
+    #fe2c55 72%,
+    #38bdf8 88%,
+    #25f4ee 100%
+  );
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  animation: rainbow-text-flow 3.6s linear infinite;
+  filter: drop-shadow(0 0 10px rgba(37, 244, 238, 0.35));
+}
+
 /* Animated TikTok Neon Input Borders */
 .neon-input {
   border: 1.5px solid transparent;
@@ -319,6 +349,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .animate-neon-marquee,
+  .animated-rainbow-text,
   .futuristic-panel,
   .neon-frame,
   .futuristic-panel-neon,
