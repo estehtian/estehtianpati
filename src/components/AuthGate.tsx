@@ -115,7 +115,7 @@ export function AuthGate({ language, onLanguageChange, onSignIn, errorMessage }:
           >
             <div>
               <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-                <p className="text-sm font-mono font-bold tracking-wider animated-rainbow-text">
+                <p className="text-sm font-mono font-extrabold tracking-wider animated-rainbow-text">
                   {t.auth.kicker}
                 </p>
 
@@ -174,21 +174,21 @@ export function AuthGate({ language, onLanguageChange, onSignIn, errorMessage }:
             </div>
 
             <div className="mt-10 pt-8 border-t border-cyan-500/20 grid grid-cols-2 gap-5">
-              <div id="pipelines" className="neon-frame rounded-xl p-3 flex items-center gap-2.5 text-sm font-semibold">
+              <div id="pipelines" className="neon-frame rounded-xl p-3 flex items-center gap-2.5 text-sm font-extrabold">
                 <Workflow className="w-4 h-4 text-cyan-300 shrink-0" />
-                <span className="neon-text-gradient">{t.auth.p1Title}</span>
+                <span className="font-extrabold animated-rainbow-text">{t.auth.p1Title}</span>
               </div>
-              <div id="scripting" className="neon-frame rounded-xl p-3 flex items-center gap-2.5 text-sm font-semibold">
+              <div id="scripting" className="neon-frame rounded-xl p-3 flex items-center gap-2.5 text-sm font-extrabold">
                 <Film className="w-4 h-4 text-cyan-300 shrink-0" />
-                <span className="neon-text-gradient">{t.auth.p2Title}</span>
+                <span className="font-extrabold animated-rainbow-text">{t.auth.p2Title}</span>
               </div>
-              <div id="replies" className="neon-frame rounded-xl p-3 flex items-center gap-2.5 text-sm font-semibold">
+              <div id="replies" className="neon-frame rounded-xl p-3 flex items-center gap-2.5 text-sm font-extrabold">
                 <MessageSquareText className="w-4 h-4 text-cyan-300 shrink-0" />
-                <span className="neon-text-gradient">{t.auth.p3Title}</span>
+                <span className="font-extrabold animated-rainbow-text">{t.auth.p3Title}</span>
               </div>
-              <div id="calendar" className="neon-frame rounded-xl p-3 flex items-center gap-2.5 text-sm font-semibold">
+              <div id="calendar" className="neon-frame rounded-xl p-3 flex items-center gap-2.5 text-sm font-extrabold">
                 <Calendar className="w-4 h-4 text-cyan-300 shrink-0" />
-                <span className="neon-text-gradient">{t.auth.p4Title}</span>
+                <span className="font-extrabold animated-rainbow-text">{t.auth.p4Title}</span>
               </div>
             </div>
           </motion.div>

@@ -54,6 +54,7 @@ export default defineConfig(() => {
           'firebase-blueprint.json',
           'firestore.rules.test.ts',
           'Dockerfile',
+          'render.yaml',
         ],
       },
     },

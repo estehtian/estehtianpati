@@ -106,8 +106,8 @@ export function CoreDashboardView({
         className="futuristic-panel-neon rounded-2xl p-6 lg:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6"
       >
         <div className="space-y-1.5 max-w-2xl">
-          <p className="text-sm font-mono font-bold tracking-wider animated-rainbow-text">
-            AUTOTIKTOK Estehtian PATI
+          <p className="text-sm font-mono font-extrabold tracking-wider animated-rainbow-text">
+            OK Estehtian PATI
           </p>
           <h2 className="text-2xl lg:text-3xl font-bold tracking-tight neon-text-gradient [text-wrap:balance]">
             {t.coreDashboard.heroTitle}
@@ -193,9 +193,9 @@ export function CoreDashboardView({
                 whileHover={{ y: -3 }}
                 className="futuristic-panel rounded-xl p-5 flex items-center justify-between gap-4"
               >
-                <div className="flex items-center gap-3 min-w-0">
+                <div className="flex items-center gap-3 min-w-0 py-0.5">
                   <Icon className="w-5 h-5 text-cyan-300 shrink-0" />
-                  <span className="text-xs font-mono font-semibold neon-text-gradient truncate">
+                  <span className="text-xs font-mono font-extrabold animated-rainbow-text py-0.5">
                     {mod.title}
                   </span>
                 </div>

@@ -514,7 +514,7 @@ function WorkspaceApp() {
 
   const workspaceMarqueeItems = useMemo(() => {
     const liveItems: string[] = [
-      'AUTOTIKTOK Estehtian PATI',
+      ...t.auth.marqueeItems,
       `${t.brand} · ${profile?.handle || '@creator'}`,
       `${t.dashboard.activePipelines}: ${metrics.activeCount}`,
       `${t.coreDashboard.kpiQueue}: ${posts.length}`,
@@ -522,9 +522,6 @@ function WorkspaceApp() {
     ];
     for (const auto of automations.slice(0, 3)) {
       liveItems.push(`${auto.name} (${auto.cadenceLabel})`);
-    }
-    if (liveItems.length <= 4) {
-      return [...liveItems, ...t.auth.marqueeItems.slice(1)];
     }
     return liveItems;
   }, [t, profile?.handle, metrics.activeCount, metrics.scheduledCount, posts.length, automations]);
@@ -656,7 +653,7 @@ function WorkspaceApp() {
           <nav className="hidden lg:block p-3.5 space-y-5">
             {navGroups.map((group) => (
               <div key={group.groupLabel} className="space-y-1.5">
-                <p className="px-3 pb-1 text-[10px] font-mono font-semibold tracking-wider uppercase neon-text-gradient">
+                <p className="px-3 pt-1 pb-1.5 text-[11px] font-mono font-extrabold tracking-wider uppercase animated-rainbow-text">
                   {group.groupLabel}
                 </p>
                 {group.items.map((item) => {

@@ -254,14 +254,41 @@
 @keyframes rainbow-text-flow {
   0% {
     background-position: 0% 50%;
+    filter: drop-shadow(0 0 8px rgba(37, 244, 238, 0.72)) drop-shadow(0 0 16px rgba(56, 189, 248, 0.42));
+  }
+  33% {
+    filter: drop-shadow(0 0 8px rgba(52, 211, 153, 0.72)) drop-shadow(0 0 16px rgba(250, 204, 21, 0.45));
+  }
+  66% {
+    filter: drop-shadow(0 0 8px rgba(254, 44, 85, 0.72)) drop-shadow(0 0 16px rgba(251, 146, 60, 0.45));
   }
   100% {
     background-position: 200% 50%;
+    filter: drop-shadow(0 0 8px rgba(37, 244, 238, 0.72)) drop-shadow(0 0 16px rgba(56, 189, 248, 0.42));
+  }
+}
+
+@keyframes neon-bounce-wobble {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  20% {
+    transform: translate3d(0, -3px, 0) rotate(-1.1deg);
+  }
+  45% {
+    transform: translate3d(0, 2.5px, 0) rotate(1deg);
+  }
+  70% {
+    transform: translate3d(0, -2.5px, 0) rotate(-0.7deg);
+  }
+  85% {
+    transform: translate3d(0, 1.5px, 0) rotate(0.6deg);
   }
 }
 
 .animated-rainbow-text {
   display: inline-block;
+  font-weight: 800;
   background-image: linear-gradient(
     90deg,
     #25f4ee 0%,
@@ -277,8 +304,10 @@
   background-clip: text;
   color: transparent;
   -webkit-text-fill-color: transparent;
-  animation: rainbow-text-flow 3.6s linear infinite;
-  filter: drop-shadow(0 0 10px rgba(37, 244, 238, 0.35));
+  animation:
+    rainbow-text-flow 3.2s linear infinite,
+    neon-bounce-wobble 2.2s ease-in-out infinite;
+  will-change: transform, background-position;
 }
 
 /* Animated TikTok Neon Input Borders */
