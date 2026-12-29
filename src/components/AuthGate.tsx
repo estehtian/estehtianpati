@@ -52,152 +52,274 @@ export function AuthGate({ language, onLanguageChange, onSignIn, errorMessage }:
     }
   };
 
+  const [activeSlide, setActiveSlide] = useState(0);
+  const slides = (['studio', 'product', 'workflow'] as const).map((key, idx) => ({
+    key,
+    asset: COVER_ASSETS[key],
+    card: t.auth.cards[idx],
+  }));
+  const currentSlide = slides[activeSlide] ?? slides[0];
+
   return (
-    <div className="relative app-shell-dvh android-safe-bottom bg-[#04060d] text-slate-100 flex flex-col overflow-x-hidden">
+    <div className="relative app-shell-dvh w-full max-w-full bg-[#04060d] text-slate-100 flex flex-col overflow-x-clip">
       <div className="pointer-events-none fixed inset-0 futuristic-grid opacity-80" />
       <div className="pointer-events-none fixed -top-40 left-1/2 -translate-x-1/2 w-[900px] h-[420px] rounded-full bg-cyan-500/10 blur-[120px]" />
       <div className="pointer-events-none fixed bottom-0 right-0 w-[520px] h-[340px] rounded-full bg-sky-500/10 blur-[130px]" />
 
-      <header className="relative z-20 w-full border-b border-cyan-500/30 bg-[#070b17]/90 backdrop-blur-md">
-        <div
-          className={`max-w-7xl mx-auto h-16 flex items-center justify-between gap-8 ${
-            wcoVisible ? 'wco-titlebar' : 'px-6'
-          }`}
-        >
-          <a
-            href="#top"
-            className="text-lg font-bold tracking-tight neon-text-gradient whitespace-nowrap shrink-0 wco-no-drag"
-          >
+      {/* MOBILE TIKTOK-STYLE FULL-SCREEN REEL LOGIN (< lg) */}
+      <div className="lg:hidden relative flex-1 min-h-[100dvh] w-full flex flex-col justify-between overflow-hidden bg-black">
+        {/* Background vertical reel frame */}
+        <img
+          src={currentSlide.asset.src}
+          alt={currentSlide.asset.alt}
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 w-full h-full object-cover transition-opacity duration-300"
+        />
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/85 via-black/40 to-transparent" />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[62%] bg-gradient-to-t from-black via-black/80 to-transparent" />
+
+        {/* Minimal TikTok-style top overlay bar */}
+        <header className="relative z-20 px-4 pt-[max(0.85rem,env(safe-area-inset-top,0px))] flex items-center justify-between gap-2">
+          <span className="text-base font-bold tracking-tight neon-text-gradient drop-shadow">
             {t.brand}
-          </a>
+          </span>
 
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium wco-no-drag">
-            <a href="#pipelines" className="neon-text-gradient hover:opacity-90 transition-opacity whitespace-nowrap shrink-0">
-              {t.auth.navPipelines}
-            </a>
-            <a href="#scripting" className="neon-text-gradient hover:opacity-90 transition-opacity whitespace-nowrap shrink-0">
-              {t.auth.navScripting}
-            </a>
-            <a href="#replies" className="neon-text-gradient hover:opacity-90 transition-opacity whitespace-nowrap shrink-0">
-              {t.auth.navReplies}
-            </a>
-            <a href="#calendar" className="neon-text-gradient hover:opacity-90 transition-opacity whitespace-nowrap shrink-0">
-              {t.auth.navCalendar}
-            </a>
-          </nav>
-
-          <div className="shrink-0 flex items-center gap-2 wco-no-drag">
-            <PWAInstallButton language={language} />
-            <button
-              type="button"
-              onClick={handleClick}
-              disabled={signingIn}
-              className="neon-btn inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold disabled:opacity-60 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+          <div className="flex items-center gap-2">
+            <div
+              role="group"
+              aria-label={t.languageLabel}
+              className="inline-flex items-center gap-0.5 p-0.5 rounded-full bg-black/55 backdrop-blur-md border border-white/20"
             >
-              <GoogleMark />
-              <span className="neon-text-gradient">{signingIn ? t.auth.connecting : t.auth.signInBtn}</span>
+              <button
+                type="button"
+                onClick={() => onLanguageChange('en')}
+                className={`px-2.5 py-1 text-[11px] font-semibold rounded-full cursor-pointer ${
+                  language === 'en' ? 'bg-white text-black' : 'text-white/80'
+                }`}
+              >
+                EN
+              </button>
+              <button
+                type="button"
+                onClick={() => onLanguageChange('id')}
+                className={`px-2.5 py-1 text-[11px] font-semibold rounded-full cursor-pointer ${
+                  language === 'id' ? 'bg-white text-black' : 'text-white/80'
+                }`}
+              >
+                ID
+              </button>
+            </div>
+            <PWAInstallButton language={language} />
+          </div>
+        </header>
+
+        {/* Right-side TikTok reel switcher rail */}
+        <div className="absolute right-3 top-1/2 -translate-y-1/2 z-20 flex flex-col items-center gap-3">
+          {slides.map((s, idx) => (
+            <button
+              key={s.key}
+              type="button"
+              onClick={() => setActiveSlide(idx)}
+              aria-label={s.card.title}
+              className={`w-10 h-10 rounded-full flex items-center justify-center text-xs font-mono font-bold transition-transform cursor-pointer backdrop-blur-md ${
+                idx === activeSlide
+                  ? 'bg-[#FE2C55] text-white border-2 border-[#25F4EE] scale-110'
+                  : 'bg-black/50 text-white/80 border border-white/25'
+              }`}
+            >
+              0{idx + 1}
             </button>
+          ))}
+        </div>
+
+        {/* Bottom thumb-zone headline + Google sign-in */}
+        <div className="relative z-20 px-4 pb-[max(1.5rem,env(safe-area-inset-bottom,0px))] space-y-4">
+          <div className="pr-12 space-y-2">
+            <p className="text-xs font-mono font-bold tracking-wider text-[#25F4EE] drop-shadow">
+              @{t.brand.toLowerCase().replace(/\s+/g, '')} · {currentSlide.card.title}
+            </p>
+            <h1 className="text-[26px] font-bold tracking-tight leading-tight text-white [text-wrap:balance] drop-shadow">
+              {t.auth.headline}
+            </h1>
+            <p className="text-xs text-slate-200/90 leading-relaxed">
+              {t.auth.p1Title} · {t.auth.p2Title} · {t.auth.p3Title} · {t.auth.p4Title}
+            </p>
+          </div>
+
+          {errorMessage && (
+            <div className="p-3 bg-red-950/80 border border-red-500/50 rounded-xl text-xs text-red-100 backdrop-blur-md">
+              {errorMessage}
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={handleClick}
+            disabled={signingIn}
+            className="w-full h-12 rounded-xl bg-white text-[#04060d] font-bold text-sm inline-flex items-center justify-center gap-2.5 shadow-[0_0_24px_rgba(37,244,238,0.35),0_0_24px_rgba(254,44,85,0.28)] active:scale-[0.98] transition-transform disabled:opacity-60 cursor-pointer"
+          >
+            <GoogleMark />
+            <span>{signingIn ? t.auth.signingIn : t.auth.continueGoogle}</span>
+          </button>
+
+          {/* Reel indicator strip */}
+          <div className="flex items-center justify-center gap-1.5 pt-1">
+            {slides.map((s, idx) => (
+              <button
+                key={s.key}
+                type="button"
+                onClick={() => setActiveSlide(idx)}
+                aria-label={`Slide ${idx + 1}`}
+                className={`h-1 rounded-full transition-all cursor-pointer ${
+                  idx === activeSlide
+                    ? 'w-7 bg-gradient-to-r from-[#25F4EE] to-[#FE2C55]'
+                    : 'w-2.5 bg-white/35'
+                }`}
+              />
+            ))}
           </div>
         </div>
-      </header>
-
-      <div className="relative z-20">
-        <NeonMarquee items={t.auth.marqueeItems} />
       </div>
 
-      <main id="top" className="relative z-10 flex-1 max-w-7xl w-full mx-auto px-6 py-10 lg:py-14">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
-          <motion.div
-            initial={{ opacity: 0, y: 14 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-            className="lg:col-span-6 flex flex-col justify-between futuristic-panel-neon rounded-2xl p-8 lg:p-10"
+      {/* DESKTOP FULL 100% WIDTH LAYOUT (lg+) */}
+      <div className="hidden lg:flex lg:flex-col lg:flex-1 android-safe-bottom">
+        <header className="sticky top-0 z-20 w-full border-b border-cyan-500/30 bg-[#070b17]/90 backdrop-blur-md">
+          <div
+            className={`w-full h-16 flex items-center justify-between gap-6 ${
+              wcoVisible ? 'wco-titlebar' : 'px-8 xl:px-10'
+            }`}
           >
-            <div>
-              <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-                <p className="text-sm font-mono font-extrabold tracking-wider animated-rainbow-text">
-                  {t.auth.kicker}
-                </p>
+            <a
+              href="#top"
+              className="text-lg font-bold tracking-tight neon-text-gradient whitespace-nowrap shrink-0 wco-no-drag"
+            >
+              {t.brand}
+            </a>
 
-                <div
-                  role="group"
-                  aria-label={t.languageLabel}
-                  className="neon-frame inline-flex items-center gap-1 p-1 rounded-lg"
-                >
-                  <Globe className="w-3.5 h-3.5 text-cyan-300 ml-1.5 mr-0.5 shrink-0" />
+            <nav className="flex items-center gap-6 text-sm font-medium wco-no-drag">
+              <a href="#pipelines" className="neon-text-gradient hover:opacity-90 transition-opacity whitespace-nowrap shrink-0">
+                {t.auth.navPipelines}
+              </a>
+              <a href="#scripting" className="neon-text-gradient hover:opacity-90 transition-opacity whitespace-nowrap shrink-0">
+                {t.auth.navScripting}
+              </a>
+              <a href="#replies" className="neon-text-gradient hover:opacity-90 transition-opacity whitespace-nowrap shrink-0">
+                {t.auth.navReplies}
+              </a>
+              <a href="#calendar" className="neon-text-gradient hover:opacity-90 transition-opacity whitespace-nowrap shrink-0">
+                {t.auth.navCalendar}
+              </a>
+            </nav>
+
+            <div className="shrink-0 flex items-center gap-2 wco-no-drag">
+              <PWAInstallButton language={language} />
+              <button
+                type="button"
+                onClick={handleClick}
+                disabled={signingIn}
+                className="neon-btn inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold disabled:opacity-60 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <GoogleMark />
+                <span className="neon-text-gradient">{signingIn ? t.auth.connecting : t.auth.signInBtn}</span>
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <div className="relative z-20">
+          <NeonMarquee items={t.auth.marqueeItems} />
+        </div>
+
+        <main id="top" className="relative z-10 flex-1 w-full px-8 xl:px-10 py-12">
+          <div className="grid grid-cols-12 gap-8 items-stretch">
+            <motion.div
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+              className="col-span-6 flex flex-col justify-between futuristic-panel-neon rounded-2xl p-10"
+            >
+              <div>
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+                  <p className="text-sm font-mono font-extrabold tracking-wider animated-rainbow-text">
+                    {t.auth.kicker}
+                  </p>
+
+                  <div
+                    role="group"
+                    aria-label={t.languageLabel}
+                    className="neon-frame inline-flex items-center gap-1 p-1 rounded-lg"
+                  >
+                    <Globe className="w-3.5 h-3.5 text-cyan-300 ml-1.5 mr-0.5 shrink-0" />
+                    <button
+                      type="button"
+                      onClick={() => onLanguageChange('en')}
+                      className={`px-2.5 py-1 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
+                        language === 'en' ? 'neon-btn' : 'neon-btn-muted'
+                      }`}
+                    >
+                      <span className="neon-text-gradient">EN</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onLanguageChange('id')}
+                      className={`px-2.5 py-1 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
+                        language === 'id' ? 'neon-btn' : 'neon-btn-muted'
+                      }`}
+                    >
+                      <span className="neon-text-gradient">ID</span>
+                    </button>
+                  </div>
+                </div>
+
+                <h1 className="text-5xl font-bold tracking-tight leading-tight mb-8 [text-wrap:balance] neon-text-gradient">
+                  {t.auth.headline}
+                </h1>
+
+                {errorMessage && (
+                  <div className="mb-6 p-3.5 bg-red-950/60 border border-red-500/40 rounded-lg text-sm text-red-200">
+                    {errorMessage}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center gap-4">
                   <button
                     type="button"
-                    onClick={() => onLanguageChange('en')}
-                    className={`px-2.5 py-1 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
-                      language === 'en' ? 'neon-btn' : 'neon-btn-muted'
-                    }`}
+                    onClick={handleClick}
+                    disabled={signingIn}
+                    className="neon-btn-primary inline-flex items-center gap-2.5 px-5 py-3 text-sm font-semibold disabled:opacity-60 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    <span className="neon-text-gradient">EN</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onLanguageChange('id')}
-                    className={`px-2.5 py-1 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
-                      language === 'id' ? 'neon-btn' : 'neon-btn-muted'
-                    }`}
-                  >
-                    <span className="neon-text-gradient">ID</span>
+                    <span className="bg-white rounded-full p-1 inline-flex items-center justify-center">
+                      <GoogleMark />
+                    </span>
+                    <span className="neon-text-gradient">
+                      {signingIn ? t.auth.signingIn : t.auth.continueGoogle}
+                    </span>
                   </button>
                 </div>
               </div>
 
-              <h1 className="text-4xl lg:text-5xl font-bold tracking-tight leading-tight mb-8 [text-wrap:balance] neon-text-gradient">
-                {t.auth.headline}
-              </h1>
-
-              {errorMessage && (
-                <div className="mb-6 p-3.5 bg-red-950/60 border border-red-500/40 rounded-lg text-sm text-red-200">
-                  {errorMessage}
+              <div className="mt-10 pt-8 border-t border-cyan-500/20 grid grid-cols-2 gap-5">
+                <div id="pipelines" className="neon-frame rounded-xl p-3 flex items-center gap-2.5 text-sm font-extrabold">
+                  <Workflow className="w-4 h-4 text-cyan-300 shrink-0" />
+                  <span className="font-extrabold animated-rainbow-text">{t.auth.p1Title}</span>
                 </div>
-              )}
+                <div id="scripting" className="neon-frame rounded-xl p-3 flex items-center gap-2.5 text-sm font-extrabold">
+                  <Film className="w-4 h-4 text-cyan-300 shrink-0" />
+                  <span className="font-extrabold animated-rainbow-text">{t.auth.p2Title}</span>
+                </div>
+                <div id="replies" className="neon-frame rounded-xl p-3 flex items-center gap-2.5 text-sm font-extrabold">
+                  <MessageSquareText className="w-4 h-4 text-cyan-300 shrink-0" />
+                  <span className="font-extrabold animated-rainbow-text">{t.auth.p3Title}</span>
+                </div>
+                <div id="calendar" className="neon-frame rounded-xl p-3 flex items-center gap-2.5 text-sm font-extrabold">
+                  <Calendar className="w-4 h-4 text-cyan-300 shrink-0" />
+                  <span className="font-extrabold animated-rainbow-text">{t.auth.p4Title}</span>
+                </div>
+              </div>
+            </motion.div>
 
-              <div className="flex flex-wrap items-center gap-4">
-                <button
-                  type="button"
-                  onClick={handleClick}
-                  disabled={signingIn}
-                  className="neon-btn-primary inline-flex items-center gap-2.5 px-5 py-3 text-sm font-semibold disabled:opacity-60 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <span className="bg-white rounded-full p-1 inline-flex items-center justify-center">
-                    <GoogleMark />
-                  </span>
-                  <span className="neon-text-gradient">
-                    {signingIn ? t.auth.signingIn : t.auth.continueGoogle}
-                  </span>
-                </button>
-              </div>
-            </div>
-
-            <div className="mt-10 pt-8 border-t border-cyan-500/20 grid grid-cols-2 gap-5">
-              <div id="pipelines" className="neon-frame rounded-xl p-3 flex items-center gap-2.5 text-sm font-extrabold">
-                <Workflow className="w-4 h-4 text-cyan-300 shrink-0" />
-                <span className="font-extrabold animated-rainbow-text">{t.auth.p1Title}</span>
-              </div>
-              <div id="scripting" className="neon-frame rounded-xl p-3 flex items-center gap-2.5 text-sm font-extrabold">
-                <Film className="w-4 h-4 text-cyan-300 shrink-0" />
-                <span className="font-extrabold animated-rainbow-text">{t.auth.p2Title}</span>
-              </div>
-              <div id="replies" className="neon-frame rounded-xl p-3 flex items-center gap-2.5 text-sm font-extrabold">
-                <MessageSquareText className="w-4 h-4 text-cyan-300 shrink-0" />
-                <span className="font-extrabold animated-rainbow-text">{t.auth.p3Title}</span>
-              </div>
-              <div id="calendar" className="neon-frame rounded-xl p-3 flex items-center gap-2.5 text-sm font-extrabold">
-                <Calendar className="w-4 h-4 text-cyan-300 shrink-0" />
-                <span className="font-extrabold animated-rainbow-text">{t.auth.p4Title}</span>
-              </div>
-            </div>
-          </motion.div>
-
-          <div className="lg:col-span-6 grid grid-cols-3 gap-4 items-stretch">
-            {(['studio', 'product', 'workflow'] as const).map((key, idx) => {
-              const asset = COVER_ASSETS[key];
-              const card = t.auth.cards[idx];
-              return (
+            <div className="col-span-6 grid grid-cols-3 gap-4 items-stretch">
+              {slides.map(({ key, asset, card }, idx) => (
                 <motion.div
                   key={key}
                   initial={{ opacity: 0, y: 18 }}
@@ -208,7 +330,7 @@ export function AuthGate({ language, onLanguageChange, onSignIn, errorMessage }:
                     ease: [0.16, 1, 0.3, 1],
                   }}
                   whileHover={{ y: -4 }}
-                  className="neon-frame relative rounded-2xl overflow-hidden min-h-[420px] lg:h-full"
+                  className="neon-frame relative rounded-2xl overflow-hidden min-h-[420px] h-full"
                 >
                   <img
                     src={asset.src}
@@ -222,11 +344,11 @@ export function AuthGate({ language, onLanguageChange, onSignIn, errorMessage }:
                     <p className="text-sm font-semibold leading-snug neon-text-gradient">{card.title}</p>
                   </div>
                 </motion.div>
-              );
-            })}
+              ))}
+            </div>
           </div>
-        </div>
-      </main>
+        </main>
+      </div>
       <OfflineIndicator language={language} />
     </div>
   );

@@ -67,7 +67,7 @@ export function NotificationButton({ language, onStatusNotice }: NotificationBut
       onClick={() => void handleToggle()}
       disabled={busy}
       aria-pressed={isActive}
-      className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+      className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
         isActive ? 'neon-btn-primary' : isDenied ? 'neon-btn-danger' : 'neon-btn'
       }`}
     >

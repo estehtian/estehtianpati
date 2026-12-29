@@ -4,11 +4,15 @@ import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import {
   BarChart3,
   Calendar,
+  Clapperboard,
   Cpu,
+  Crown,
   Film,
+  FolderKanban,
   Globe,
   History,
   LayoutDashboard,
+  LayoutList,
   Loader2,
   LogOut,
   MessageSquareText,
@@ -18,6 +22,7 @@ import {
   Plus,
   Search,
   Share2,
+  Smartphone,
   Sparkles,
   Trash2,
   Workflow,
@@ -33,15 +38,20 @@ import { CoreDashboardView, type PlatformSection } from './components/CoreDashbo
 import { CoreSystemView } from './components/CoreSystemView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GenerateModal } from './components/GenerateModal';
+import { MobileBottomNav, MobileMenuSheet } from './components/MobileNavBar';
 import { MonitoringView } from './components/MonitoringView';
 import { NeonMarquee } from './components/NeonMarquee';
 import { NotificationButton } from './components/NotificationButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PostInspectorDrawer } from './components/PostInspectorDrawer';
+import { ProjectsView } from './components/ProjectsView';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { ReplyAutomationView } from './components/ReplyAutomationView';
 import { RunHistoryView } from './components/RunHistoryView';
+import { SaasManagementView } from './components/SaasManagementView';
 import { TikTokIntegrationView } from './components/TikTokIntegrationView';
+import { TikTokMobileFeed } from './components/TikTokMobileFeed';
+import { VideoProductionView } from './components/VideoProductionView';
 import { authorizedFetch } from './services/apiClient';
 import { sendAppNotification } from './services/notificationService';
 import { useEdgeSidePanel, useWindowControlsOverlay } from './hooks/usePWAInstall';
@@ -53,38 +63,68 @@ import {
   startTikTokOAuthLogin,
 } from './services/tiktokService';
 import {
+  clearUserSubcollection,
   createAutomation,
   createPost,
+  createProject,
   createReplyRule,
+  createScheduledJob,
+  createSocialChannel,
+  createTeamMember,
+  createVideoJob,
   deleteAutomation,
   deletePost,
+  deleteProject,
   deleteReplyRule,
+  deleteScheduledJob,
+  deleteSocialChannel,
+  deleteTeamMember,
+  deleteVideoJob,
   ensureUserProfile,
+  incrementUserAiUsage,
   logAutomationRun,
   recordAutomationExecution,
   seedStarterWorkspace,
   subscribeAutomations,
   subscribePosts,
+  subscribeProjects,
   subscribeReplyRules,
   subscribeRuns,
+  subscribeScheduledJobs,
+  subscribeSocialChannels,
+  subscribeTeamMembers,
+  subscribeVideoJobs,
   toggleAutomationStatus,
   toggleReplyRule,
   updateAutomation,
   updatePost,
   updatePostStatus,
+  updatePostViralScore,
+  updateProject,
+  updateScheduledJobState,
+  updateSocialChannelStatus,
+  updateTeamMemberRole,
   updateUserProfileSettings,
+  updateVideoJobStatus,
 } from './services/firestoreService';
 import {
   COVER_ASSETS,
+  type AiModelRouteId,
   type AppLanguage,
   type AutomationRun,
   type AutomationWorkflow,
   type GeneratedPostDraft,
+  type PlanTier,
   type PostStatus,
   type ReplyRule,
+  type ScheduledJob,
+  type SocialChannel,
+  type StudioProject,
+  type TeamMember,
   type TikTokAuthStatus,
   type TikTokPost,
   type UserProfile,
+  type VideoProductionJob,
 } from './types';
 
 const LANG_STORAGE_KEY = 'autotiktok_lang';
@@ -101,9 +141,12 @@ function getInitialLanguage(): AppLanguage {
 
 const VALID_SECTIONS = new Set<PlatformSection>([
   'core-dashboard',
+  'core-projects',
+  'core-saas',
   'core-system',
   'core-logs',
   'ai-studio',
+  'video-studio',
   'auto-pipelines',
   'auto-queue',
   'auto-calendar',
@@ -130,10 +173,16 @@ function WorkspaceApp() {
   const [profileError, setProfileError] = useState<string | null>(null);
 
   const [section, setSection] = useState<PlatformSection>(getInitialSection);
+  const [projects, setProjects] = useState<StudioProject[]>([]);
+  const [activeProjectId, setActiveProjectId] = useState<string>('');
   const [automations, setAutomations] = useState<AutomationWorkflow[]>([]);
   const [posts, setPosts] = useState<TikTokPost[]>([]);
   const [replyRules, setReplyRules] = useState<ReplyRule[]>([]);
   const [runs, setRuns] = useState<AutomationRun[]>([]);
+  const [videoJobs, setVideoJobs] = useState<VideoProductionJob[]>([]);
+  const [socialChannels, setSocialChannels] = useState<SocialChannel[]>([]);
+  const [scheduledJobs, setScheduledJobs] = useState<ScheduledJob[]>([]);
+  const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
   const [dataLoading, setDataLoading] = useState(true);
 
   const [showAutomationModal, setShowAutomationModal] = useState(false);
@@ -150,6 +199,8 @@ function WorkspaceApp() {
 
   const [queueFilter, setQueueFilter] = useState<'all' | PostStatus>('all');
   const [queueSearch, setQueueSearch] = useState('');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileQueueMode, setMobileQueueMode] = useState<'feed' | 'list'>('feed');
   const wcoVisible = useWindowControlsOverlay();
   const isEdgeSidePanel = useEdgeSidePanel();
 
@@ -188,6 +239,7 @@ function WorkspaceApp() {
     try {
       const userProf = await ensureUserProfile(firebaseUser);
       setProfile(userProf);
+      setActiveProjectId(userProf.activeProjectId || '');
       if (userProf.preferredLanguage === 'en' || userProf.preferredLanguage === 'id') {
         setLanguage(userProf.preferredLanguage);
       }
@@ -208,6 +260,12 @@ function WorkspaceApp() {
         setPosts([]);
         setReplyRules([]);
         setRuns([]);
+        setProjects([]);
+        setVideoJobs([]);
+        setSocialChannels([]);
+        setScheduledJobs([]);
+        setTeamMembers([]);
+        setActiveProjectId('');
         setDataLoading(false);
         setAuthReady(true);
         return;
@@ -221,6 +279,12 @@ function WorkspaceApp() {
         setPosts([]);
         setReplyRules([]);
         setRuns([]);
+        setProjects([]);
+        setVideoJobs([]);
+        setSocialChannels([]);
+        setScheduledJobs([]);
+        setTeamMembers([]);
+        setActiveProjectId('');
         setAuthError(getTranslations(getInitialLanguage()).account.unverified);
         setDataLoading(false);
         setAuthReady(true);
@@ -286,6 +350,11 @@ function WorkspaceApp() {
     });
     const unsubRules = subscribeReplyRules(user.uid, setReplyRules);
     const unsubRuns = subscribeRuns(user.uid, setRuns);
+    const unsubProjects = subscribeProjects(user.uid, setProjects);
+    const unsubVideoJobs = subscribeVideoJobs(user.uid, setVideoJobs);
+    const unsubSocial = subscribeSocialChannels(user.uid, setSocialChannels);
+    const unsubScheduler = subscribeScheduledJobs(user.uid, setScheduledJobs);
+    const unsubTeam = subscribeTeamMembers(user.uid, setTeamMembers);
 
     getTikTokAuthStatus()
       .then(setTiktokAuth)
@@ -296,6 +365,11 @@ function WorkspaceApp() {
       unsubPosts();
       unsubRules();
       unsubRuns();
+      unsubProjects();
+      unsubVideoJobs();
+      unsubSocial();
+      unsubScheduler();
+      unsubTeam();
     };
   }, [authReady, user, profile]);
 
@@ -346,10 +420,52 @@ function WorkspaceApp() {
     if (!user) return;
     setSeeding(true);
     try {
-      await seedStarterWorkspace(user.uid, language);
+      await seedStarterWorkspace(user.uid, language, activeProjectId || undefined);
     } finally {
       setSeeding(false);
     }
+  };
+
+  const handleSelectActiveProject = async (nextProjId: string) => {
+    setActiveProjectId(nextProjId);
+    if (user && profile) {
+      setProfile({ ...profile, activeProjectId: nextProjId });
+      await updateUserProfileSettings(user.uid, {
+        displayName: profile.displayName,
+        handle: profile.handle || '@creator',
+        defaultTimezone: profile.defaultTimezone,
+        activeProjectId: nextProjId,
+      }).catch(() => undefined);
+    }
+  };
+
+  const handleChangePreferredModel = async (nextModel: AiModelRouteId) => {
+    if (user && profile) {
+      setProfile({ ...profile, preferredAiModel: nextModel });
+      await updateUserProfileSettings(user.uid, {
+        displayName: profile.displayName,
+        handle: profile.handle || '@creator',
+        defaultTimezone: profile.defaultTimezone,
+        preferredAiModel: nextModel,
+      }).catch(() => undefined);
+    }
+  };
+
+  const handleAiCallIncrement = async () => {
+    if (!user) return;
+    await incrementUserAiUsage(user.uid);
+    setProfile((prev) => (prev ? { ...prev, aiMonthlyCalls: (prev.aiMonthlyCalls || 0) + 1 } : prev));
+  };
+
+  const handleSelectPlanTier = async (tier: PlanTier) => {
+    if (!user || !profile) return;
+    await updateUserProfileSettings(user.uid, {
+      displayName: profile.displayName,
+      handle: profile.handle || '@creator',
+      defaultTimezone: profile.defaultTimezone,
+      planTier: tier,
+    });
+    setProfile({ ...profile, planTier: tier });
   };
 
   const handleRunAutomation = async (automation: AutomationWorkflow) => {
@@ -369,6 +485,7 @@ function WorkspaceApp() {
           ctaTemplate: automation.ctaTemplate,
           creatorHandle: profile?.handle,
           language,
+          preferredModel: profile?.preferredAiModel || 'auto',
         }),
       });
       const generated = await response.json();
@@ -381,6 +498,7 @@ function WorkspaceApp() {
       const scheduledSlot = `${tomorrow.toISOString().slice(0, 10)}T09:00`;
 
       const postId = await createPost(user.uid, {
+        projectId: activeProjectId || automation.projectId,
         automationId: automation.id,
         title: draft.title,
         niche: automation.niche,
@@ -396,6 +514,7 @@ function WorkspaceApp() {
         coverKey: automation.coverKey,
         status: automation.triggerType === 'schedule' ? 'scheduled' : 'draft',
       });
+      await handleAiCallIncrement();
 
       await recordAutomationExecution(user.uid, automation.id);
       await logAutomationRun(user.uid, {
@@ -491,9 +610,38 @@ function WorkspaceApp() {
     }
   };
 
+  const scopedAutomations = useMemo(
+    () => (activeProjectId ? automations.filter((a) => a.projectId === activeProjectId) : automations),
+    [automations, activeProjectId],
+  );
+  const scopedPosts = useMemo(
+    () => (activeProjectId ? posts.filter((p) => p.projectId === activeProjectId) : posts),
+    [posts, activeProjectId],
+  );
+  const scopedReplyRules = useMemo(
+    () => (activeProjectId ? replyRules.filter((r) => r.projectId === activeProjectId) : replyRules),
+    [replyRules, activeProjectId],
+  );
+  const scopedRuns = useMemo(
+    () => (activeProjectId ? runs.filter((r) => r.projectId === activeProjectId) : runs),
+    [runs, activeProjectId],
+  );
+  const scopedVideoJobs = useMemo(
+    () => (activeProjectId ? videoJobs.filter((v) => v.projectId === activeProjectId) : videoJobs),
+    [videoJobs, activeProjectId],
+  );
+  const scopedSocialChannels = useMemo(
+    () => (activeProjectId ? socialChannels.filter((c) => c.projectId === activeProjectId) : socialChannels),
+    [socialChannels, activeProjectId],
+  );
+  const scopedScheduledJobs = useMemo(
+    () => (activeProjectId ? scheduledJobs.filter((j) => j.projectId === activeProjectId) : scheduledJobs),
+    [scheduledJobs, activeProjectId],
+  );
+
   const filteredPosts = useMemo(() => {
     const q = queueSearch.trim().toLowerCase();
-    return posts.filter((post) => {
+    return scopedPosts.filter((post) => {
       if (queueFilter !== 'all' && post.status !== queueFilter) return false;
       if (!q) return true;
       return (
@@ -502,15 +650,15 @@ function WorkspaceApp() {
         post.hook.toLowerCase().includes(q)
       );
     });
-  }, [posts, queueFilter, queueSearch]);
+  }, [scopedPosts, queueFilter, queueSearch]);
 
   const metrics = useMemo(() => {
-    const activeCount = automations.filter((a) => a.status === 'active').length;
-    const draftCount = posts.filter((p) => p.status === 'draft').length;
-    const scheduledCount = posts.filter((p) => p.status === 'scheduled').length;
-    const publishedCount = posts.filter((p) => p.status === 'published').length;
+    const activeCount = scopedAutomations.filter((a) => a.status === 'active').length;
+    const draftCount = scopedPosts.filter((p) => p.status === 'draft').length;
+    const scheduledCount = scopedPosts.filter((p) => p.status === 'scheduled').length;
+    const publishedCount = scopedPosts.filter((p) => p.status === 'published').length;
     return { activeCount, draftCount, scheduledCount, publishedCount };
-  }, [automations, posts]);
+  }, [scopedAutomations, scopedPosts]);
 
   const workspaceMarqueeItems = useMemo(() => {
     const liveItems: string[] = [
@@ -582,75 +730,76 @@ function WorkspaceApp() {
       groupLabel: t.groups.core,
       items: [
         { id: 'core-dashboard', label: t.nav.coreDashboard, icon: LayoutDashboard },
+        { id: 'core-projects', label: t.nav.coreProjects, icon: FolderKanban, count: projects.length },
+        { id: 'core-saas', label: t.nav.coreSaas, icon: Crown },
         { id: 'core-system', label: t.nav.coreSystem, icon: Cpu },
-        { id: 'core-logs', label: t.nav.coreLogs, icon: History, count: runs.length },
+        { id: 'core-logs', label: t.nav.coreLogs, icon: History, count: scopedRuns.length },
       ],
     },
     {
       groupLabel: t.groups.aiStudio,
-      items: [{ id: 'ai-studio', label: t.nav.aiStudio, icon: Sparkles }],
+      items: [
+        { id: 'ai-studio', label: t.nav.aiStudio, icon: Sparkles },
+        { id: 'video-studio', label: t.nav.videoStudio, icon: Clapperboard, count: scopedVideoJobs.length },
+      ],
     },
     {
       groupLabel: t.groups.automation,
       items: [
-        { id: 'auto-pipelines', label: t.nav.automations, icon: Workflow, count: automations.length },
-        { id: 'auto-queue', label: t.nav.queue, icon: Film, count: posts.length },
-        { id: 'auto-calendar', label: t.nav.calendar, icon: Calendar, count: metrics.scheduledCount },
-        { id: 'auto-replies', label: t.nav.replies, icon: MessageSquareText, count: replyRules.length },
-        { id: 'auto-tiktok', label: t.nav.tiktok, icon: Share2 },
+        { id: 'auto-pipelines', label: t.nav.automations, icon: Workflow, count: scopedAutomations.length },
+        { id: 'auto-queue', label: t.nav.queue, icon: Film, count: scopedPosts.length },
+        { id: 'auto-calendar', label: t.nav.calendar, icon: Calendar, count: metrics.scheduledCount + scopedScheduledJobs.length },
+        { id: 'auto-replies', label: t.nav.replies, icon: MessageSquareText, count: scopedReplyRules.length },
+        { id: 'auto-tiktok', label: t.nav.tiktok, icon: Share2, count: scopedSocialChannels.length || undefined },
         { id: 'auto-monitoring', label: t.nav.monitoring, icon: BarChart3 },
       ],
     },
   ];
 
-  const allNavItems = navGroups.flatMap((g) => g.items);
-
   return (
-    <div className="relative app-shell-dvh android-safe-bottom bg-[#04060d] text-slate-100 flex flex-col lg:flex-row overflow-x-hidden">
+    <div className="relative app-shell-dvh android-safe-bottom w-full max-w-full bg-[#04060d] text-slate-100 flex flex-col lg:flex-row overflow-x-clip">
       <div className="pointer-events-none fixed inset-0 futuristic-grid opacity-75" />
       <div className="pointer-events-none fixed -top-32 right-0 w-[640px] h-[360px] rounded-full bg-cyan-500/12 blur-[130px]" />
       <div className="pointer-events-none fixed bottom-0 left-40 w-[500px] h-[340px] rounded-full bg-sky-500/10 blur-[140px]" />
 
-      {/* Sidebar */}
-      <aside className="relative z-20 w-full lg:w-68 shrink-0 bg-[#070b18]/95 backdrop-blur-md border-b lg:border-b-0 lg:border-r border-cyan-500/30 flex flex-col justify-between">
-        <div>
+      {/* Desktop Sidebar (hidden on mobile in favor of TikTok bottom nav + menu sheet) */}
+      <aside className="hidden lg:flex lg:sticky lg:top-0 lg:h-dvh lg:overflow-y-auto z-20 lg:w-64 xl:w-68 shrink-0 bg-[#070b18]/95 backdrop-blur-md border-r border-cyan-500/30 flex-col justify-between">
+        <div className="min-w-0">
           <div className="h-16 px-6 border-b border-cyan-500/25 flex items-center justify-between gap-2">
             <span className="text-lg font-bold tracking-tight neon-text-gradient whitespace-nowrap">
               {t.brand}
             </span>
-            <span className="text-[10px] font-mono tracking-widest neon-text-gradient uppercase">
+            <span className="text-[10px] font-mono tracking-widest neon-text-gradient uppercase shrink-0">
               OS v2
             </span>
           </div>
 
-          {/* Mobile Horizontal Nav */}
-          <nav className="lg:hidden p-3 flex gap-1.5 overflow-x-auto">
-            {allNavItems.map((item) => {
-              const Icon = item.icon;
-              const active = section === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setSection(item.id)}
-                  className={`flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
-                    active ? 'neon-btn-primary' : 'neon-btn-muted'
-                  }`}
+          {/* Multi-Project Switcher */}
+          {projects.length > 0 && (
+            <div className="px-3.5 pt-3">
+              <label className="neon-frame flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs">
+                <FolderKanban className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+                <select
+                  value={activeProjectId}
+                  onChange={(e) => void handleSelectActiveProject(e.target.value)}
+                  className="bg-transparent text-xs text-slate-100 w-full focus:outline-none cursor-pointer"
+                  aria-label="Active Studio Project"
                 >
-                  <Icon className="w-3.5 h-3.5 shrink-0 text-cyan-300" />
-                  <span className="neon-text-gradient">{item.label}</span>
-                  {typeof item.count === 'number' && (
-                    <span className="font-mono tabular-nums text-[11px] neon-text-gradient">
-                      {item.count}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
+                  <option value="" className="bg-slate-950">
+                    {language === 'id' ? 'Semua Proyek' : 'All Projects'}
+                  </option>
+                  {projects.map((proj) => (
+                    <option key={proj.id} value={proj.id} className="bg-slate-950">
+                      {proj.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          )}
 
           {/* Desktop 3-Group AUTOTIKTOK Nav */}
-          <nav className="hidden lg:block p-3.5 space-y-5">
+          <nav className="p-3.5 space-y-5">
             {navGroups.map((group) => (
               <div key={group.groupLabel} className="space-y-1.5">
                 <p className="px-3 pt-1 pb-1.5 text-[11px] font-mono font-extrabold tracking-wider uppercase animated-rainbow-text">
@@ -767,106 +916,106 @@ function WorkspaceApp() {
       </aside>
 
       {/* Main Content */}
-      <div className={`relative z-10 flex-1 min-w-0 flex flex-col ${isEdgeSidePanel ? 'max-w-[480px] mx-auto' : ''}`}>
+      <div className={`relative z-10 flex-1 w-full min-w-0 flex flex-col ${isEdgeSidePanel ? 'max-w-[480px] mx-auto' : ''}`}>
         <header
-          className={`h-16 bg-[#070b18]/90 backdrop-blur-md border-b border-cyan-500/25 flex items-center justify-between gap-4 ${
-            wcoVisible ? 'wco-titlebar' : 'px-6 lg:px-8'
+          className={`sticky top-0 z-30 h-[52px] lg:h-16 bg-[#05070e]/92 backdrop-blur-lg border-b border-white/10 lg:border-cyan-500/25 flex items-center justify-between gap-2 sm:gap-4 ${
+            wcoVisible ? 'wco-titlebar' : 'px-3.5 lg:px-8'
           }`}
         >
-          <div className="min-w-0">
-            <h1 className="text-base font-semibold neon-text-gradient truncate">
+          {/* Mobile TikTok Top Bar Left/Center: Brand + Section title */}
+          <div className="min-w-0 flex-1 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSection('core-dashboard')}
+              className="lg:hidden text-sm font-bold tracking-tight neon-text-gradient whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {t.brand}
+            </button>
+            <span className="lg:hidden text-slate-600 text-xs" aria-hidden="true">
+              /
+            </span>
+            <h1 className="text-xs sm:text-sm lg:text-base font-semibold text-white lg:neon-text-gradient truncate">
               {t.sections[section].title}
             </h1>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0 wco-no-drag">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 wco-no-drag">
             <NotificationButton language={language} onStatusNotice={setBannerError} />
-            <PWAInstallButton language={language} />
-            {section === 'auto-pipelines' ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingAutomation(null);
-                  setShowAutomationModal(true);
-                }}
-                className="neon-btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Plus className="w-4 h-4 text-cyan-300" />
-                <span className="neon-text-gradient">{t.common.newAutomation}</span>
-              </button>
-            ) : section === 'ai-studio' ? (
-              <button
-                type="button"
-                onClick={() => setSection('auto-queue')}
-                className="neon-btn inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Film className="w-4 h-4 text-cyan-300" />
-                <span className="neon-text-gradient">{t.common.openQueue}</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setSection('ai-studio')}
-                className="neon-btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Sparkles className="w-4 h-4 text-cyan-300" />
-                <span className="neon-text-gradient">{t.common.generateScript}</span>
-              </button>
-            )}
+            <div className="hidden sm:flex items-center">
+              <PWAInstallButton language={language} />
+            </div>
+
+            {/* Mobile quick profile trigger opening menu sheet */}
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label={t.account.menuLabel}
+              className="lg:hidden inline-flex items-center justify-center w-8 h-8 rounded-full overflow-hidden border border-cyan-400/50 bg-slate-900 cursor-pointer shrink-0"
+            >
+              {user.photoURL ? (
+                <img
+                  src={user.photoURL}
+                  alt={user.displayName || 'Creator avatar'}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <span className="text-xs font-bold neon-text-gradient">
+                  {(user.displayName || 'C')[0]}
+                </span>
+              )}
+            </button>
+
+            {/* Desktop Primary CTA (on mobile, TikTok center + handles creation) */}
+            <div className="hidden lg:flex items-center">
+              {section === 'auto-pipelines' ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingAutomation(null);
+                    setShowAutomationModal(true);
+                  }}
+                  className="neon-btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Plus className="w-4 h-4 text-cyan-300 shrink-0" />
+                  <span className="neon-text-gradient">{t.common.newAutomation}</span>
+                </button>
+              ) : section === 'ai-studio' ? (
+                <button
+                  type="button"
+                  onClick={() => setSection('auto-queue')}
+                  className="neon-btn inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Film className="w-4 h-4 text-cyan-300 shrink-0" />
+                  <span className="neon-text-gradient">{t.common.openQueue}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setSection('ai-studio')}
+                  className="neon-btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Sparkles className="w-4 h-4 text-cyan-300 shrink-0" />
+                  <span className="neon-text-gradient">{t.common.generateScript}</span>
+                </button>
+              )}
+            </div>
           </div>
         </header>
 
-        <NeonMarquee items={workspaceMarqueeItems} />
+        <div className="hidden sm:block">
+          <NeonMarquee items={workspaceMarqueeItems} />
+        </div>
 
-        <main className="flex-1 p-6 lg:p-8 max-w-7xl w-full mx-auto space-y-6">
-          <div className="lg:hidden flex items-center justify-between gap-4">
-            <div className="neon-frame inline-flex items-center gap-1 p-1 rounded-md">
-              <button
-                type="button"
-                onClick={() => handleLanguageChange('en')}
-                className={`px-2 py-1 text-xs font-semibold rounded cursor-pointer ${
-                  language === 'en' ? 'neon-btn' : 'neon-btn-muted'
-                }`}
-              >
-                <span className="neon-text-gradient">EN</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleLanguageChange('id')}
-                className={`px-2 py-1 text-xs font-semibold rounded cursor-pointer ${
-                  language === 'id' ? 'neon-btn' : 'neon-btn-muted'
-                }`}
-              >
-                <span className="neon-text-gradient">ID</span>
-              </button>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setShowAccountModal(true)}
-                className="neon-btn px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer"
-              >
-                <span className="neon-text-gradient">
-                  {t.account.menuLabel} ({profile?.handle || '@creator'})
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={handleSignOut}
-                className="neon-btn-danger px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer"
-              >
-                <span className="neon-text-gradient">{t.common.signOut}</span>
-              </button>
-            </div>
-          </div>
+        <main className="flex-1 p-3 sm:p-5 lg:p-6 xl:p-8 pb-24 lg:pb-8 w-full min-w-0 space-y-4 lg:space-y-6">
 
           {bannerError && (
-            <div className="neon-frame p-3.5 rounded-xl text-sm text-red-200 flex items-center justify-between gap-4">
-              <span>{bannerError}</span>
+            <div className="neon-frame p-3.5 rounded-xl text-sm text-red-200 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
+              <span className="min-w-0 break-words flex-1">{bannerError}</span>
               <button
                 type="button"
                 onClick={() => setBannerError(null)}
-                className="neon-btn px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer"
+                className="neon-btn px-2.5 py-1 rounded-md text-xs font-semibold shrink-0 cursor-pointer"
               >
                 <span className="neon-text-gradient">{t.common.dismiss}</span>
               </button>
@@ -874,12 +1023,12 @@ function WorkspaceApp() {
           )}
 
           {bannerNotice && (
-            <div className="neon-frame p-3.5 rounded-xl text-sm text-emerald-200 flex items-center justify-between gap-4">
-              <span>{bannerNotice}</span>
+            <div className="neon-frame p-3.5 rounded-xl text-sm text-emerald-200 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
+              <span className="min-w-0 break-words flex-1">{bannerNotice}</span>
               <button
                 type="button"
                 onClick={() => setSection('auto-queue')}
-                className="neon-btn px-2.5 py-1 rounded-md text-xs font-semibold whitespace-nowrap cursor-pointer"
+                className="neon-btn px-2.5 py-1 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <span className="neon-text-gradient">{t.common.openQueue}</span>
               </button>
@@ -899,10 +1048,10 @@ function WorkspaceApp() {
                 <CoreDashboardView
                   language={language}
                   handle={profile?.handle || '@creator'}
-                  automations={automations}
-                  posts={posts}
-                  replyRules={replyRules}
-                  runs={runs}
+                  automations={scopedAutomations}
+                  posts={scopedPosts}
+                  replyRules={scopedReplyRules}
+                  runs={scopedRuns}
                   seeding={seeding}
                   onNavigate={setSection}
                   onNewPipeline={() => {
@@ -911,6 +1060,45 @@ function WorkspaceApp() {
                   }}
                   onInspectPost={(post) => setInspectedPost(post)}
                   onLoadStarterPack={handleSeedStarterPack}
+                />
+              )}
+
+              {section === 'core-projects' && (
+                <ProjectsView
+                  language={language}
+                  projects={projects}
+                  activeProjectId={activeProjectId}
+                  automations={automations}
+                  posts={posts}
+                  replyRules={replyRules}
+                  videoJobs={videoJobs}
+                  onSelectActiveProject={handleSelectActiveProject}
+                  onCreateProject={(input) => createProject(user.uid, input)}
+                  onUpdateProject={(projId, input) => updateProject(user.uid, projId, input)}
+                  onDeleteProject={async (projId) => {
+                    await deleteProject(user.uid, projId);
+                    if (activeProjectId === projId) await handleSelectActiveProject('');
+                  }}
+                />
+              )}
+
+              {section === 'core-saas' && profile && (
+                <SaasManagementView
+                  language={language}
+                  profile={profile}
+                  counts={{
+                    projects: projects.length,
+                    pipelines: automations.length,
+                    posts: posts.length,
+                    videoJobs: videoJobs.length,
+                    scheduledJobs: scheduledJobs.length,
+                    channels: socialChannels.length,
+                  }}
+                  teamMembers={teamMembers}
+                  onSelectPlanTier={handleSelectPlanTier}
+                  onAddTeamMember={(input) => createTeamMember(user.uid, input)}
+                  onUpdateTeamMemberRole={(id, role, status) => updateTeamMemberRole(user.uid, id, role, status)}
+                  onDeleteTeamMember={(id) => deleteTeamMember(user.uid, id)}
                 />
               )}
 
@@ -935,10 +1123,11 @@ function WorkspaceApp() {
                   onSwitchGoogleAccount={handleSignIn}
                   onSignOut={handleSignOut}
                   onSeedStarterPack={handleSeedStarterPack}
+                  onClearSubcollection={(sub) => clearUserSubcollection(user.uid, sub)}
                 />
               )}
 
-              {section === 'core-logs' && <RunHistoryView language={language} runs={runs} />}
+              {section === 'core-logs' && <RunHistoryView language={language} runs={scopedRuns} />}
 
               {/* B. AUTOTIKTOK AI STUDIO */}
               {section === 'ai-studio' && (
@@ -947,8 +1136,48 @@ function WorkspaceApp() {
                   creatorHandle={profile?.handle}
                   defaultDurationSec={profile?.defaultDurationSec ?? 35}
                   defaultHookStyle={profile?.defaultHookStyle || 'Visual Proof First'}
+                  posts={scopedPosts}
+                  preferredModel={profile?.preferredAiModel || 'auto'}
+                  onChangePreferredModel={handleChangePreferredModel}
+                  onApplyScoreToPost={async (postId, score, newHook) => {
+                    if (newHook) {
+                      const target = posts.find((p) => p.id === postId);
+                      if (target) {
+                        await updatePost(user.uid, postId, {
+                          title: target.title,
+                          niche: target.niche,
+                          hook: newHook,
+                          hookVariants: target.hookVariants,
+                          scriptBody: target.scriptBody,
+                          visualCues: target.visualCues,
+                          caption: target.caption,
+                          hashtags: target.hashtags,
+                          audioDirection: target.audioDirection,
+                          durationSec: target.durationSec,
+                          scheduledFor: target.scheduledFor,
+                          coverKey: target.coverKey,
+                          status: target.status,
+                          viralScore: score,
+                        });
+                        return;
+                      }
+                    }
+                    await updatePostViralScore(user.uid, postId, score);
+                  }}
+                  onLogScan={(summary) =>
+                    logAutomationRun(user.uid, {
+                      projectId: activeProjectId || undefined,
+                      automationId: 'content-intel',
+                      automationName: 'AI Content Intelligence',
+                      actionType: 'intelligence_scan',
+                      outcome: 'succeeded',
+                      summary,
+                    })
+                  }
+                  onAiCall={handleAiCallIncrement}
                   onSaveDraftToQueue={async (draft, meta) => {
                     const postId = await createPost(user.uid, {
+                      projectId: activeProjectId || undefined,
                       title: draft.title,
                       niche: meta.niche,
                       hook: draft.hook,
@@ -964,6 +1193,7 @@ function WorkspaceApp() {
                       status: meta.scheduledFor ? 'scheduled' : 'draft',
                     });
                     await logAutomationRun(user.uid, {
+                      projectId: activeProjectId || undefined,
                       automationId: 'ai-studio',
                       automationName: 'AUTOTIKTOK Studio',
                       actionType: 'ai_generate',
@@ -978,6 +1208,32 @@ function WorkspaceApp() {
                       '/?section=auto-queue',
                     );
                   }}
+                />
+              )}
+
+              {section === 'video-studio' && (
+                <VideoProductionView
+                  language={language}
+                  posts={scopedPosts}
+                  jobs={scopedVideoJobs}
+                  creatorHandle={profile?.handle}
+                  preferredModel={profile?.preferredAiModel || 'auto'}
+                  activeProjectId={activeProjectId || undefined}
+                  onCreateJob={(input) => createVideoJob(user.uid, input)}
+                  onUpdateJobStatus={(id, status, notes) => updateVideoJobStatus(user.uid, id, status, notes)}
+                  onDeleteJob={(id) => deleteVideoJob(user.uid, id)}
+                  onLogRun={(summary, outcome, postId) =>
+                    logAutomationRun(user.uid, {
+                      projectId: activeProjectId || undefined,
+                      automationId: 'video-studio',
+                      automationName: 'Video Production Studio',
+                      actionType: 'video_render',
+                      outcome,
+                      summary,
+                      postId,
+                    })
+                  }
+                  onAiCall={handleAiCallIncrement}
                 />
               )}
 
@@ -1012,7 +1268,7 @@ function WorkspaceApp() {
                         <div key={i} className="h-56 futuristic-panel rounded-xl animate-pulse p-6" />
                       ))}
                     </div>
-                  ) : automations.length === 0 ? (
+                  ) : scopedAutomations.length === 0 ? (
                     <div className="futuristic-panel rounded-xl p-10 text-center space-y-4">
                       <Workflow className="w-8 h-8 text-cyan-300 mx-auto" />
                       <h2 className="text-base font-semibold neon-text-gradient">
@@ -1042,8 +1298,8 @@ function WorkspaceApp() {
                       </div>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                      {automations.map((auto, idx) => {
+                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4 sm:gap-5">
+                      {scopedAutomations.map((auto, idx) => {
                         const asset = COVER_ASSETS[auto.coverKey] ?? COVER_ASSETS.studio;
                         const isRunning = runningId === auto.id;
                         return (
@@ -1167,24 +1423,54 @@ function WorkspaceApp() {
 
               {section === 'auto-queue' && (
                 <div className="space-y-4">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="neon-frame flex items-center gap-1.5 p-1.5 rounded-xl w-fit overflow-x-auto">
-                      {(['all', 'draft', 'scheduled', 'published', 'archived'] as const).map((tab) => (
+                  <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 w-full xl:w-auto">
+                      <div className="neon-frame flex items-center gap-1.5 p-1.5 rounded-xl flex-1 sm:flex-none sm:w-fit max-w-full overflow-x-auto scroll-x-touch">
+                        {(['all', 'draft', 'scheduled', 'published', 'archived'] as const).map((tab) => (
+                          <button
+                            key={tab}
+                            type="button"
+                            onClick={() => setQueueFilter(tab)}
+                            className={`px-3 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+                              queueFilter === tab ? 'neon-btn-primary' : 'neon-btn-muted'
+                            }`}
+                          >
+                            <span className="neon-text-gradient">{t.common.postStatuses[tab]}</span>
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* Mobile TikTok Feed / List switcher */}
+                      <div className="lg:hidden inline-flex items-center gap-1 p-1 rounded-xl bg-slate-900/90 border border-white/15 shrink-0">
                         <button
-                          key={tab}
                           type="button"
-                          onClick={() => setQueueFilter(tab)}
-                          className={`px-3 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap cursor-pointer ${
-                            queueFilter === tab ? 'neon-btn-primary' : 'neon-btn-muted'
+                          onClick={() => setMobileQueueMode('feed')}
+                          aria-label={language === 'id' ? 'Tampilan Feed TikTok' : 'TikTok Feed view'}
+                          className={`p-2 rounded-lg cursor-pointer ${
+                            mobileQueueMode === 'feed'
+                              ? 'bg-white text-black'
+                              : 'text-slate-400'
                           }`}
                         >
-                          <span className="neon-text-gradient">{t.common.postStatuses[tab]}</span>
+                          <Smartphone className="w-4 h-4" />
                         </button>
-                      ))}
+                        <button
+                          type="button"
+                          onClick={() => setMobileQueueMode('list')}
+                          aria-label={language === 'id' ? 'Tampilan Daftar' : 'List view'}
+                          className={`p-2 rounded-lg cursor-pointer ${
+                            mobileQueueMode === 'list'
+                              ? 'bg-white text-black'
+                              : 'text-slate-400'
+                          }`}
+                        >
+                          <LayoutList className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
 
-                    <div className="flex items-center gap-2.5 w-full sm:w-auto">
-                      <div className="relative flex-1 sm:w-72">
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full xl:w-auto">
+                      <div className="relative flex-1 sm:w-72 xl:w-80">
                         <Search className="w-4 h-4 text-cyan-300 absolute left-3 top-1/2 -translate-y-1/2" />
                         <input
                           type="text"
@@ -1197,7 +1483,7 @@ function WorkspaceApp() {
                       <button
                         type="button"
                         onClick={() => setShowGenerateModal(true)}
-                        className="neon-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+                        className="neon-btn-primary inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
                       >
                         <Plus className="w-3.5 h-3.5 text-cyan-300" />
                         <span className="neon-text-gradient">{t.queue.generateFirst}</span>
@@ -1205,7 +1491,24 @@ function WorkspaceApp() {
                     </div>
                   </div>
 
-                  <div className="futuristic-panel rounded-xl overflow-hidden">
+                  {/* Mobile TikTok Vertical 9:16 Feed Mode */}
+                  {mobileQueueMode === 'feed' && (
+                    <div className="lg:hidden">
+                      <TikTokMobileFeed
+                        language={language}
+                        posts={filteredPosts}
+                        handle={profile?.handle || '@creator'}
+                        userPhotoURL={user.photoURL}
+                        onInspectPost={(post) => setInspectedPost(post)}
+                        onStatusChange={async (postId, nextStatus, scheduledFor) => {
+                          await updatePostStatus(user.uid, postId, nextStatus, scheduledFor);
+                        }}
+                        onOpenTikTokPublish={() => setSection('auto-tiktok')}
+                      />
+                    </div>
+                  )}
+
+                  <div className={`${mobileQueueMode === 'feed' ? 'hidden lg:block' : 'block'} futuristic-panel rounded-xl overflow-hidden`}>
                     {filteredPosts.length === 0 ? (
                       <div className="p-10 text-center space-y-4">
                         <Film className="w-7 h-7 text-cyan-300 mx-auto" />
@@ -1253,10 +1556,10 @@ function WorkspaceApp() {
                                         className="w-8 h-12 rounded object-cover border border-cyan-500/35 shrink-0"
                                       />
                                       <div className="min-w-0">
-                                        <p className="font-medium text-slate-100 truncate max-w-xs">
+                                        <p className="font-medium text-slate-100 truncate max-w-[180px] sm:max-w-xs xl:max-w-md">
                                           {post.title}
                                         </p>
-                                        <p className="text-xs text-slate-400 truncate max-w-sm">
+                                        <p className="text-xs text-slate-400 truncate max-w-[180px] sm:max-w-sm xl:max-w-lg">
                                           {post.hook}
                                         </p>
                                       </div>
@@ -1310,21 +1613,37 @@ function WorkspaceApp() {
               {section === 'auto-calendar' && (
                 <CalendarView
                   language={language}
-                  posts={posts}
+                  posts={scopedPosts}
                   onInspectPost={(post) => setInspectedPost(post)}
                   onStatusChange={async (postId, nextStatus, scheduledFor) => {
                     await updatePostStatus(user.uid, postId, nextStatus, scheduledFor);
                   }}
                   onOpenGenerator={() => setShowGenerateModal(true)}
+                  scheduledJobs={scopedScheduledJobs}
+                  activeProjectId={activeProjectId || undefined}
+                  defaultTimezone={profile?.defaultTimezone || 'Asia/Jakarta'}
+                  onCreateScheduledJob={(input) => createScheduledJob(user.uid, input)}
+                  onUpdateScheduledJobState={(id, updates) => updateScheduledJobState(user.uid, id, updates)}
+                  onDeleteScheduledJob={(id) => deleteScheduledJob(user.uid, id)}
+                  onLogSchedulerRun={(summary, outcome) =>
+                    logAutomationRun(user.uid, {
+                      projectId: activeProjectId || undefined,
+                      automationId: 'server-scheduler',
+                      automationName: 'Server Scheduler',
+                      actionType: 'scheduler_run',
+                      outcome,
+                      summary,
+                    })
+                  }
                 />
               )}
 
               {section === 'auto-replies' && (
                 <ReplyAutomationView
                   language={language}
-                  rules={replyRules}
+                  rules={scopedReplyRules}
                   onCreateRule={async (input) => {
-                    await createReplyRule(user.uid, input);
+                    await createReplyRule(user.uid, { ...input, projectId: activeProjectId || undefined });
                   }}
                   onToggleRule={(ruleId, nextActive) => toggleReplyRule(user.uid, ruleId, nextActive)}
                   onDeleteRule={(ruleId) => deleteReplyRule(user.uid, ruleId)}
@@ -1335,7 +1654,7 @@ function WorkspaceApp() {
                 <TikTokIntegrationView
                   language={language}
                   profile={profile}
-                  posts={posts}
+                  posts={scopedPosts}
                   tiktokAuth={tiktokAuth}
                   onConnectTikTok={handleConnectTikTok}
                   onDisconnectTikTok={handleDisconnectTikTok}
@@ -1419,16 +1738,57 @@ function WorkspaceApp() {
                       throw new Error(data.error || `Relay returned HTTP ${data.statusCode}`);
                     }
                   }}
+                  socialChannels={scopedSocialChannels}
+                  activeProjectId={activeProjectId || undefined}
+                  onCreateSocialChannel={(input) => createSocialChannel(user.uid, input)}
+                  onToggleSocialChannel={(id, nextStatus) => updateSocialChannelStatus(user.uid, id, nextStatus)}
+                  onDeleteSocialChannel={(id) => deleteSocialChannel(user.uid, id)}
+                  onRelayToChannel={async (channel, post) => {
+                    if (!channel.webhookUrl) throw new Error('Attach an HTTPS relay webhook to dispatch.');
+                    const res = await authorizedFetch('/api/webhooks/dispatch', {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        webhookUrl: channel.webhookUrl,
+                        payload: {
+                          event: 'social.channel.dispatch',
+                          platform: channel.platform,
+                          accountName: channel.accountName,
+                          handle: channel.handle,
+                          postId: post.id,
+                          title: post.title,
+                          caption: channel.autoHashtags
+                            ? `${post.caption} ${post.hashtags.join(' ')}`.trim()
+                            : post.caption,
+                        },
+                      }),
+                    });
+                    const data = await res.json();
+                    await logAutomationRun(user.uid, {
+                      projectId: activeProjectId || undefined,
+                      automationId: channel.id,
+                      automationName: `${channel.accountName} (${channel.platform})`,
+                      actionType: 'social_dispatch',
+                      outcome: res.ok && data.ok ? 'succeeded' : 'failed',
+                      summary:
+                        res.ok && data.ok
+                          ? `Relayed "${post.title}" (HTTP ${data.statusCode})`
+                          : `Relay error: ${data.error || data.statusCode}`,
+                      postId: post.id,
+                    });
+                    if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${data.statusCode}`);
+                  }}
                 />
               )}
 
               {section === 'auto-monitoring' && (
                 <MonitoringView
                   language={language}
-                  automations={automations}
-                  posts={posts}
-                  replyRules={replyRules}
-                  runs={runs}
+                  automations={scopedAutomations}
+                  posts={scopedPosts}
+                  replyRules={scopedReplyRules}
+                  runs={scopedRuns}
+                  preferredModel={profile?.preferredAiModel || 'auto'}
+                  onAiCall={handleAiCallIncrement}
                 />
               )}
             </motion.div>
@@ -1451,7 +1811,7 @@ function WorkspaceApp() {
             if (editingAutomation) {
               await updateAutomation(user.uid, editingAutomation.id, data);
             } else {
-              await createAutomation(user.uid, data);
+              await createAutomation(user.uid, { ...data, projectId: activeProjectId || undefined });
             }
           }}
         />
@@ -1466,6 +1826,7 @@ function WorkspaceApp() {
           onClose={() => setShowGenerateModal(false)}
           onGenerated={async (draft, meta) => {
             const postId = await createPost(user.uid, {
+              projectId: activeProjectId || undefined,
               title: draft.title,
               niche: meta.niche,
               hook: draft.hook,
@@ -1533,6 +1894,42 @@ function WorkspaceApp() {
           onSignOut={handleSignOut}
         />
       )}
+      <MobileBottomNav
+        language={language}
+        activeSection={section}
+        runsCount={runs.length}
+        queueCount={posts.length}
+        replyCount={replyRules.length}
+        menuOpen={mobileMenuOpen}
+        onSelectSection={(next) => {
+          setSection(next);
+          setMobileMenuOpen(false);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        onOpenMenu={() => setMobileMenuOpen(true)}
+      />
+
+      <MobileMenuSheet
+        open={mobileMenuOpen}
+        language={language}
+        user={user}
+        profile={profile}
+        activeSection={section}
+        automationsCount={automations.length}
+        postsCount={posts.length}
+        scheduledCount={metrics.scheduledCount}
+        replyRulesCount={replyRules.length}
+        runsCount={runs.length}
+        onClose={() => setMobileMenuOpen(false)}
+        onSelectSection={(next) => {
+          setSection(next);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        onLanguageChange={(next) => void handleLanguageChange(next)}
+        onOpenAccount={() => setShowAccountModal(true)}
+        onSignOut={() => void handleSignOut()}
+      />
+
       <OfflineIndicator language={language} />
     </div>
   );

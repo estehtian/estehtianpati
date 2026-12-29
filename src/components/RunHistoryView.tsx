@@ -45,13 +45,13 @@ export function RunHistoryView({ language, runs }: RunHistoryViewProps) {
 
   return (
     <div className="space-y-4">
-      <div className="neon-frame flex items-center gap-1.5 p-1.5 rounded-xl w-fit overflow-x-auto">
+      <div className="neon-frame flex items-center gap-1.5 p-1.5 rounded-xl w-full sm:w-fit max-w-full overflow-x-auto scroll-x-touch">
         {tabs.map((tab) => (
           <button
             key={tab.id}
             type="button"
             onClick={() => setFilterAction(tab.id)}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap cursor-pointer ${
+            className={`px-3 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
               filterAction === tab.id ? 'neon-btn-primary' : 'neon-btn-muted'
             }`}
           >
@@ -61,7 +61,7 @@ export function RunHistoryView({ language, runs }: RunHistoryViewProps) {
       </div>
 
       <div className="futuristic-panel rounded-xl overflow-hidden">
-        <div className="px-6 py-4 border-b border-cyan-500/20 flex items-center justify-between">
+        <div className="px-4 sm:px-6 py-4 border-b border-cyan-500/20 flex items-center justify-between gap-2">
           <h2 className="text-base font-semibold neon-text-gradient">{t.runs.title}</h2>
           <span className="text-xs font-mono tabular-nums neon-text-gradient">
             {filteredRuns.length} {t.runs.runsCount}
@@ -71,7 +71,7 @@ export function RunHistoryView({ language, runs }: RunHistoryViewProps) {
         {filteredRuns.length === 0 ? (
           <div className="p-10 text-center text-sm text-slate-400">{t.runs.empty}</div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto scroll-x-touch">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-cyan-500/20 bg-slate-900/70 text-xs font-medium text-slate-300">

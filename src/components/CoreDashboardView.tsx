@@ -20,9 +20,12 @@ import type {
 
 export type PlatformSection =
   | 'core-dashboard'
+  | 'core-projects'
+  | 'core-saas'
   | 'core-system'
   | 'core-logs'
   | 'ai-studio'
+  | 'video-studio'
   | 'auto-pipelines'
   | 'auto-queue'
   | 'auto-calendar'
@@ -103,13 +106,13 @@ export function CoreDashboardView({
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-        className="futuristic-panel-neon rounded-2xl p-6 lg:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6"
+        className="futuristic-panel-neon rounded-2xl p-4 sm:p-6 lg:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-4 sm:gap-6"
       >
-        <div className="space-y-1.5 max-w-2xl">
+        <div className="space-y-1.5 max-w-4xl">
           <p className="text-sm font-mono font-extrabold tracking-wider animated-rainbow-text">
             OK Estehtian PATI
           </p>
-          <h2 className="text-2xl lg:text-3xl font-bold tracking-tight neon-text-gradient [text-wrap:balance]">
+          <h2 className="text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight neon-text-gradient [text-wrap:balance]">
             {t.coreDashboard.heroTitle}
           </h2>
         </div>
@@ -130,6 +133,13 @@ export function CoreDashboardView({
           >
             <Plus className="w-4 h-4 text-cyan-300" />
             <span className="neon-text-gradient">{t.coreDashboard.newPipelineBtn}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('video-studio')}
+            className="neon-btn inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <span className="neon-text-gradient">{language === 'id' ? 'Produksi Video' : 'Video Studio'}</span>
           </button>
           <button
             type="button"
@@ -161,17 +171,17 @@ export function CoreDashboardView({
       )}
 
       {/* 4-Column KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         {kpis.map((stat, idx) => (
           <motion.div
             key={stat.label}
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.2, delay: idx * 0.04, ease: [0.16, 1, 0.3, 1] }}
-            className="futuristic-panel rounded-xl p-5"
+            className="futuristic-panel rounded-xl p-3.5 sm:p-5"
           >
             <p className="text-xs font-medium text-slate-300">{stat.label}</p>
-            <p className="text-2xl font-semibold font-mono tabular-nums mt-1.5 neon-text-gradient">
+            <p className="text-xl sm:text-2xl font-semibold font-mono tabular-nums mt-1.5 neon-text-gradient">
               {stat.value}
             </p>
           </motion.div>
@@ -217,7 +227,7 @@ export function CoreDashboardView({
       {/* Operational Feeds */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-6 futuristic-panel rounded-xl overflow-hidden">
-          <div className="px-5 py-4 border-b border-cyan-500/20 flex items-center justify-between">
+          <div className="px-4 sm:px-5 py-4 border-b border-cyan-500/20 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Calendar className="w-4 h-4 text-cyan-300" />
               <h3 className="text-sm font-semibold neon-text-gradient">{t.coreDashboard.upcomingTitle}</h3>
@@ -255,7 +265,7 @@ export function CoreDashboardView({
         </div>
 
         <div className="lg:col-span-6 futuristic-panel rounded-xl overflow-hidden">
-          <div className="px-5 py-4 border-b border-cyan-500/20 flex items-center justify-between">
+          <div className="px-4 sm:px-5 py-4 border-b border-cyan-500/20 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Activity className="w-4 h-4 text-cyan-400" />
               <h3 className="text-sm font-semibold neon-text-gradient">{t.coreDashboard.recentLogsTitle}</h3>

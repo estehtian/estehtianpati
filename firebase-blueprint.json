@@ -2,7 +2,7 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Authenticated creator profile, system configuration, and TikTok posting defaults.",
+      "description": "Authenticated creator profile, system configuration, AI routing, SaaS tier, and TikTok posting defaults.",
       "type": "object",
       "properties": {
         "uid": {
@@ -64,6 +64,21 @@
         "tiktokAllowComments": {
           "type": "boolean"
         },
+        "planTier": {
+          "type": "string",
+          "enum": ["free", "pro", "agency"]
+        },
+        "activeProjectId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "preferredAiModel": {
+          "type": "string",
+          "enum": ["auto", "gemini-4-hydrogen", "gemini-helium", "gemini-3.5-flash-lite"]
+        },
+        "aiMonthlyCalls": {
+          "type": "integer"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -75,9 +90,9 @@
       },
       "required": ["uid", "email", "displayName", "defaultTimezone", "createdAt", "updatedAt"]
     },
-    "AutomationWorkflow": {
-      "title": "AutomationWorkflow",
-      "description": "Configured TikTok content automation rule and dispatch target.",
+    "StudioProject": {
+      "title": "StudioProject",
+      "description": "Multi-project workspace container for brand identity, handle, niche, and content isolation.",
       "type": "object",
       "properties": {
         "ownerId": {
@@ -85,6 +100,73 @@
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "handle": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "niche": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "defaultLanguage": {
+          "type": "string",
+          "enum": ["en", "id"]
+        },
+        "coverKey": {
+          "type": "string",
+          "enum": ["studio", "product", "workflow"]
+        },
+        "accentColor": {
+          "type": "string",
+          "enum": ["cyan", "rose", "emerald", "amber"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "archived"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "handle",
+        "niche",
+        "defaultLanguage",
+        "coverKey",
+        "accentColor",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AutomationWorkflow": {
+      "title": "AutomationWorkflow",
+      "description": "Configured content automation rule and dispatch target.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "projectId": {
+          "type": "string",
+          "maxLength": 128
         },
         "name": {
           "type": "string",
@@ -172,6 +254,10 @@
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
+        "projectId": {
+          "type": "string",
+          "maxLength": 128
+        },
         "automationId": {
           "type": "string",
           "maxLength": 128
@@ -228,6 +314,9 @@
           "type": "string",
           "enum": ["draft", "scheduled", "published", "archived"]
         },
+        "viralScore": {
+          "type": "integer"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -266,6 +355,10 @@
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
+        "projectId": {
+          "type": "string",
+          "maxLength": 128
+        },
         "keyword": {
           "type": "string",
           "minLength": 1,
@@ -300,7 +393,7 @@
     },
     "AutomationRun": {
       "title": "AutomationRun",
-      "description": "Immutable log entry for a user-triggered automation run, AI generation, or TikTok/webhook dispatch.",
+      "description": "Immutable log entry for user-triggered automation runs, AI generations, video renders, scheduler runs, or social dispatches.",
       "type": "object",
       "properties": {
         "ownerId": {
@@ -308,6 +401,10 @@
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "projectId": {
+          "type": "string",
+          "maxLength": 128
         },
         "automationId": {
           "type": "string",
@@ -322,7 +419,16 @@
         },
         "actionType": {
           "type": "string",
-          "enum": ["ai_generate", "webhook_dispatch", "reply_draft", "tiktok_dispatch"]
+          "enum": [
+            "ai_generate",
+            "webhook_dispatch",
+            "reply_draft",
+            "tiktok_dispatch",
+            "video_render",
+            "scheduler_run",
+            "social_dispatch",
+            "intelligence_scan"
+          ]
         },
         "outcome": {
           "type": "string",
@@ -343,20 +449,291 @@
         }
       },
       "required": ["ownerId", "automationId", "automationName", "actionType", "outcome", "summary", "createdAt"]
+    },
+    "VideoProductionJob": {
+      "title": "VideoProductionJob",
+      "description": "Automated video storyboard, subtitle export, and render job record.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "projectId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "postId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "aspectRatio": {
+          "type": "string",
+          "enum": ["9:16", "1:1", "16:9"]
+        },
+        "coverKey": {
+          "type": "string",
+          "enum": ["studio", "product", "workflow"]
+        },
+        "durationSec": {
+          "type": "integer"
+        },
+        "stylePreset": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "status": {
+          "type": "string",
+          "enum": ["queued", "storyboarding", "rendering", "ready", "failed"]
+        },
+        "sceneCount": {
+          "type": "integer"
+        },
+        "subtitleFormat": {
+          "type": "string",
+          "enum": ["srt", "vtt"]
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "aspectRatio",
+        "coverKey",
+        "durationSec",
+        "stylePreset",
+        "status",
+        "sceneCount",
+        "subtitleFormat",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SocialChannel": {
+      "title": "SocialChannel",
+      "description": "Connected or configured social media publishing channel destination.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "projectId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "platform": {
+          "type": "string",
+          "enum": ["tiktok", "youtube_shorts", "instagram_reels", "facebook_reels", "webhook"]
+        },
+        "accountName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "handle": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "webhookUrl": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "defaultPrivacy": {
+          "type": "string",
+          "enum": ["PUBLIC_TO_EVERYONE", "MUTUAL_FOLLOW_FRIENDS", "SELF_ONLY"]
+        },
+        "autoHashtags": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["connected", "pending", "paused", "error"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "platform",
+        "accountName",
+        "handle",
+        "defaultPrivacy",
+        "autoHashtags",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ScheduledJob": {
+      "title": "ScheduledJob",
+      "description": "Server-side recurring or one-shot publishing job definition synced with Node.js scheduler.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "projectId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "postId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "platform": {
+          "type": "string",
+          "enum": ["tiktok", "youtube_shorts", "instagram_reels", "facebook_reels", "webhook"]
+        },
+        "cadenceExpr": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "intervalMinutes": {
+          "type": "integer"
+        },
+        "timezone": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "webhookUrl": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "maxRetries": {
+          "type": "integer"
+        },
+        "retryCount": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "paused", "running", "failed", "completed"]
+        },
+        "lastOutcome": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "nextRunAtIso": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "platform",
+        "cadenceExpr",
+        "intervalMinutes",
+        "timezone",
+        "maxRetries",
+        "retryCount",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TeamMember": {
+      "title": "TeamMember",
+      "description": "SaaS workspace collaborator roster and role assignment.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "admin", "editor", "viewer"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "invited", "paused"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "email", "displayName", "role", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "Creator account document containing PII (email) and Core/TikTok configuration; strictly owner-only."
+      "description": "Creator account document containing PII (email), Core/TikTok configuration, AI routing, and SaaS tier; strictly owner-only."
+    },
+    "/users/{userId}/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/StudioProject" },
+      "description": "User-owned multi-project studio workspaces."
     },
     "/users/{userId}/automations/{automationId}": {
       "schema": { "$ref": "#/entities/AutomationWorkflow" },
-      "description": "User-owned TikTok automation workflows."
+      "description": "User-owned content automation workflows."
     },
     "/users/{userId}/posts/{postId}": {
       "schema": { "$ref": "#/entities/TikTokPost" },
-      "description": "User-owned TikTok video script and publishing queue items."
+      "description": "User-owned short-form video script and publishing queue items."
     },
     "/users/{userId}/replyRules/{ruleId}": {
       "schema": { "$ref": "#/entities/ReplyRule" },
@@ -364,7 +741,23 @@
     },
     "/users/{userId}/runs/{runId}": {
       "schema": { "$ref": "#/entities/AutomationRun" },
-      "description": "User-owned immutable log of automation executions, AI Studio runs, and TikTok/webhook dispatches."
+      "description": "User-owned immutable log of automation executions, AI runs, video jobs, scheduler runs, and social dispatches."
+    },
+    "/users/{userId}/videoJobs/{jobId}": {
+      "schema": { "$ref": "#/entities/VideoProductionJob" },
+      "description": "User-owned automated video production jobs."
+    },
+    "/users/{userId}/socialChannels/{channelId}": {
+      "schema": { "$ref": "#/entities/SocialChannel" },
+      "description": "User-owned social media publishing channels."
+    },
+    "/users/{userId}/scheduledJobs/{jobId}": {
+      "schema": { "$ref": "#/entities/ScheduledJob" },
+      "description": "User-owned server-side scheduler job definitions."
+    },
+    "/users/{userId}/teamMembers/{memberId}": {
+      "schema": { "$ref": "#/entities/TeamMember" },
+      "description": "User-owned SaaS workspace team member roster (owner-only PII isolation)."
     }
   }
 }

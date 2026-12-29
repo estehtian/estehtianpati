@@ -22,7 +22,7 @@ export function PWAInstallButton({ language }: PWAInstallButtonProps) {
       <button
         type="button"
         onClick={() => void install()}
-        className="neon-btn inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+        className="neon-btn inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 text-[11px] sm:text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
       >
         <Download className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
         <span className="neon-text-gradient">{t.pwa.installBtn}</span>
@@ -36,7 +36,7 @@ export function PWAInstallButton({ language }: PWAInstallButtonProps) {
         <button
           type="button"
           onClick={() => setShowIOSGuide(true)}
-          className="neon-btn inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+          className="neon-btn inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 text-[11px] sm:text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Smartphone className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
           <span className="neon-text-gradient">{t.pwa.installIosBtn}</span>

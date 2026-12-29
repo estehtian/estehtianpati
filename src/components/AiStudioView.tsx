@@ -4,23 +4,28 @@ import {
   Bot,
   Check,
   Copy,
+  Cpu,
   FileText,
   Lightbulb,
   Loader2,
+  Radar,
   Send,
   Sparkles,
 } from 'lucide-react';
 import { getTranslations } from '../i18n';
 import { authorizedFetch } from '../services/apiClient';
+import { ContentIntelligencePanel } from './ContentIntelligencePanel';
 import {
   LIMITS,
+  type AiModelRouteId,
   type AppLanguage,
   type CoverKey,
   type GeneratedIdeaConcept,
   type GeneratedPostDraft,
+  type TikTokPost,
 } from '../types';
 
-type StudioTab = 'ideas' | 'script' | 'assistant';
+type StudioTab = 'ideas' | 'script' | 'assistant' | 'intelligence';
 
 interface AssistantTurn {
   role: 'user' | 'assistant';
@@ -35,6 +40,12 @@ interface AiStudioViewProps {
   creatorHandle?: string;
   defaultDurationSec?: number;
   defaultHookStyle?: string;
+  posts?: TikTokPost[];
+  preferredModel?: AiModelRouteId;
+  onChangePreferredModel?: (model: AiModelRouteId) => void;
+  onApplyScoreToPost?: (postId: string, score: number, newHook?: string) => Promise<void>;
+  onLogScan?: (summary: string) => Promise<void>;
+  onAiCall?: () => Promise<void>;
   onSaveDraftToQueue: (
     draft: GeneratedPostDraft,
     meta: { niche: string; coverKey: CoverKey; scheduledFor?: string },
@@ -46,10 +57,19 @@ export function AiStudioView({
   creatorHandle,
   defaultDurationSec = 35,
   defaultHookStyle = 'Visual Proof First',
+  posts = [],
+  preferredModel = 'auto',
+  onChangePreferredModel,
+  onApplyScoreToPost,
+  onLogScan,
+  onAiCall,
   onSaveDraftToQueue,
 }: AiStudioViewProps) {
   const t = getTranslations(language);
+  const isId = language === 'id';
   const [activeTab, setActiveTab] = useState<StudioTab>('ideas');
+  const [selectedModel, setSelectedModel] = useState<AiModelRouteId>(preferredModel);
+  const [lastRouteMeta, setLastRouteMeta] = useState<{ provider: string; latencyMs: number } | null>(null);
 
   // Tab 1: Ideas & Video Concepts
   const [ideaNiche, setIdeaNiche] = useState('');
@@ -99,11 +119,16 @@ export function AiStudioView({
           audience: ideaAudience.trim(),
           goal: ideaGoal.trim(),
           language,
+          preferredModel: selectedModel,
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to generate video concepts.');
       setIdeas(Array.isArray(data.ideas) ? data.ideas : []);
+      if (data.providerUsed) {
+        setLastRouteMeta({ provider: String(data.providerUsed), latencyMs: Number(data.latencyMs) || 0 });
+      }
+      await onAiCall?.();
     } catch (err) {
       setIdeasError(err instanceof Error ? err.message : 'Concept generation failed.');
     } finally {
@@ -161,15 +186,20 @@ export function AiStudioView({
           ctaTemplate: ctaTemplate.trim(),
           creatorHandle,
           language: outputLanguage,
+          preferredModel: selectedModel,
         }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Failed to generate script package.');
+      if (data.providerUsed) {
+        setLastRouteMeta({ provider: String(data.providerUsed), latencyMs: Number(data.latencyMs) || 0 });
+      }
       await onSaveDraftToQueue(data as GeneratedPostDraft, {
         niche: niche.trim() || 'General',
         coverKey,
         scheduledFor: scheduledFor || undefined,
       });
+      await onAiCall?.();
       setScriptNotice(t.aiStudio.scriptSavedNotice);
       setTopic('');
     } catch (err) {
@@ -196,10 +226,15 @@ export function AiStudioView({
           niche: niche.trim() || ideaNiche.trim(),
           creatorHandle,
           language,
+          preferredModel: selectedModel,
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Assistant request failed.');
+      if (data.providerUsed) {
+        setLastRouteMeta({ provider: String(data.providerUsed), latencyMs: Number(data.latencyMs) || 0 });
+      }
+      await onAiCall?.();
       setHistory([
         ...nextHistory,
         {
@@ -219,44 +254,82 @@ export function AiStudioView({
 
   return (
     <div className="space-y-6">
-      {/* Studio Mode Selector */}
-      <div className="neon-frame flex flex-wrap items-center gap-2 p-1.5 rounded-xl w-fit">
-        <button
-          type="button"
-          onClick={() => setActiveTab('ideas')}
-          className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg whitespace-nowrap cursor-pointer ${
-            activeTab === 'ideas' ? 'neon-btn-primary' : 'neon-btn-muted'
-          }`}
-        >
-          <Lightbulb className="w-4 h-4 text-cyan-300" />
-          <span className="neon-text-gradient">{t.aiStudio.tabIdeas}</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('script')}
-          className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg whitespace-nowrap cursor-pointer ${
-            activeTab === 'script' ? 'neon-btn-primary' : 'neon-btn-muted'
-          }`}
-        >
-          <FileText className="w-4 h-4 text-cyan-300" />
-          <span className="neon-text-gradient">{t.aiStudio.tabScript}</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('assistant')}
-          className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg whitespace-nowrap cursor-pointer ${
-            activeTab === 'assistant' ? 'neon-btn-primary' : 'neon-btn-muted'
-          }`}
-        >
-          <Bot className="w-4 h-4 text-cyan-300" />
-          <span className="neon-text-gradient">{t.aiStudio.tabAssistant}</span>
-        </button>
+      {/* Studio Mode Selector + Model Router */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="neon-frame flex items-center gap-2 p-1.5 rounded-xl w-full sm:w-fit max-w-full overflow-x-auto scroll-x-touch">
+          <button
+            type="button"
+            onClick={() => setActiveTab('ideas')}
+            className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg whitespace-nowrap cursor-pointer ${
+              activeTab === 'ideas' ? 'neon-btn-primary' : 'neon-btn-muted'
+            }`}
+          >
+            <Lightbulb className="w-4 h-4 text-cyan-300" />
+            <span className="neon-text-gradient">{t.aiStudio.tabIdeas}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('script')}
+            className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg whitespace-nowrap cursor-pointer ${
+              activeTab === 'script' ? 'neon-btn-primary' : 'neon-btn-muted'
+            }`}
+          >
+            <FileText className="w-4 h-4 text-cyan-300" />
+            <span className="neon-text-gradient">{t.aiStudio.tabScript}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('intelligence')}
+            className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg whitespace-nowrap cursor-pointer ${
+              activeTab === 'intelligence' ? 'neon-btn-primary' : 'neon-btn-muted'
+            }`}
+          >
+            <Radar className="w-4 h-4 text-cyan-300" />
+            <span className="neon-text-gradient">{isId ? 'Intelijen' : 'Intelligence'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('assistant')}
+            className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg whitespace-nowrap cursor-pointer ${
+              activeTab === 'assistant' ? 'neon-btn-primary' : 'neon-btn-muted'
+            }`}
+          >
+            <Bot className="w-4 h-4 text-cyan-300" />
+            <span className="neon-text-gradient">{t.aiStudio.tabAssistant}</span>
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="neon-frame inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs text-slate-300">
+            <Cpu className="w-3.5 h-3.5 text-cyan-300" />
+            <select
+              value={selectedModel}
+              onChange={(e) => {
+                const next = e.target.value as AiModelRouteId;
+                setSelectedModel(next);
+                onChangePreferredModel?.(next);
+              }}
+              className="bg-transparent text-xs font-mono text-cyan-200 focus:outline-none cursor-pointer"
+              aria-label="AI Model Route"
+            >
+              <option value="auto" className="bg-slate-950">Auto Router (Fallback)</option>
+              <option value="gemini-4-hydrogen" className="bg-slate-950">gemini-4-hydrogen</option>
+              <option value="gemini-helium" className="bg-slate-950">gemini-helium</option>
+              <option value="gemini-3.5-flash-lite" className="bg-slate-950">gemini-3.5-flash-lite</option>
+            </select>
+          </label>
+          {lastRouteMeta && (
+            <span className="neon-frame px-2.5 py-1.5 rounded-lg text-[11px] font-mono text-emerald-300">
+              {lastRouteMeta.provider} · {lastRouteMeta.latencyMs}ms
+            </span>
+          )}
+        </div>
       </div>
 
       {/* TAB 1: Idea & Video Concepts */}
       {activeTab === 'ideas' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-4 futuristic-panel rounded-xl p-6 h-fit space-y-4">
+          <div className="lg:col-span-4 futuristic-panel rounded-xl p-4 sm:p-6 h-fit space-y-4">
             <h2 className="text-base font-semibold neon-text-gradient">{t.aiStudio.ideasTitle}</h2>
 
             {ideasError && (
@@ -399,7 +472,7 @@ export function AiStudioView({
 
       {/* TAB 2: Full Script, Caption & Hashtag Generator */}
       {activeTab === 'script' && (
-        <div className="futuristic-panel rounded-xl p-6 max-w-4xl space-y-5">
+        <div className="futuristic-panel rounded-xl p-4 sm:p-6 w-full space-y-5">
           <h2 className="text-base font-semibold neon-text-gradient">{t.aiStudio.scriptTitle}</h2>
 
           {scriptError && (
@@ -550,12 +623,12 @@ export function AiStudioView({
       {/* TAB 3: Interactive Creative Assistant */}
       {activeTab === 'assistant' && (
         <div className="futuristic-panel rounded-xl overflow-hidden flex flex-col">
-          <div className="px-6 py-4 border-b border-cyan-500/20 flex items-center justify-between gap-4">
+          <div className="px-4 sm:px-6 py-4 border-b border-cyan-500/20 flex items-center justify-between gap-4">
             <h2 className="text-base font-semibold neon-text-gradient">{t.aiStudio.assistantTitle}</h2>
             <Bot className="w-5 h-5 text-cyan-300 shrink-0" />
           </div>
 
-          <div className="p-6 space-y-4 min-h-[280px] max-h-[520px] overflow-y-auto">
+          <div className="p-4 sm:p-6 space-y-4 min-h-[260px] max-h-[520px] overflow-y-auto">
             {history.length === 0 ? (
               <div className="py-12 text-center">
                 <Bot className="w-8 h-8 text-cyan-300 mx-auto" />
@@ -564,10 +637,10 @@ export function AiStudioView({
               history.map((turn, idx) => (
                 <div
                   key={idx}
-                  className={`neon-frame p-4 rounded-xl ${
+                  className={`neon-frame p-3.5 sm:p-4 rounded-xl ${
                     turn.role === 'user'
-                      ? 'ml-auto max-w-2xl'
-                      : 'mr-auto max-w-3xl space-y-3'
+                      ? 'ml-auto max-w-[92%] sm:max-w-2xl'
+                      : 'mr-auto max-w-[95%] sm:max-w-3xl space-y-3'
                   }`}
                 >
                   <p className="text-sm text-slate-100 whitespace-pre-wrap leading-relaxed">
@@ -624,7 +697,7 @@ export function AiStudioView({
               e.preventDefault();
               sendAssistantPrompt(assistantInput);
             }}
-            className="p-4 border-t border-cyan-500/20 bg-slate-950/70 flex items-center gap-3"
+            className="p-3 sm:p-4 border-t border-cyan-500/20 bg-slate-950/70 flex items-center gap-2 sm:gap-3"
           >
             <input
               type="text"
@@ -649,6 +722,18 @@ export function AiStudioView({
             </button>
           </form>
         </div>
+      )}
+
+      {/* TAB 4: AI Content Intelligence */}
+      {activeTab === 'intelligence' && (
+        <ContentIntelligencePanel
+          language={language}
+          posts={posts}
+          preferredModel={selectedModel}
+          onApplyScoreToPost={onApplyScoreToPost}
+          onLogScan={onLogScan}
+          onAiCall={onAiCall}
+        />
       )}
     </div>
   );

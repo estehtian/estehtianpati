@@ -3,7 +3,9 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   increment,
+  limit,
   onSnapshot,
   orderBy,
   query,
@@ -11,25 +13,40 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   LIMITS,
+  type AiModelRouteId,
   type AppLanguage,
   type AutomationRun,
   type AutomationStatus,
   type AutomationWorkflow,
   type CoverKey,
+  type PlanTier,
   type PostStatus,
   type ReplyMatchMode,
   type ReplyRule,
   type RunActionType,
   type RunOutcome,
+  type ScheduledJob,
+  type SchedulerJobStatus,
+  type SocialChannel,
+  type SocialChannelStatus,
+  type SocialPlatform,
+  type StudioProject,
+  type TeamMember,
+  type TeamMemberStatus,
+  type TeamRole,
   type TikTokPost,
+  type TikTokPrivacyLevel,
   type TriggerType,
   type UserProfile,
+  type VideoJobStatus,
+  type VideoProductionJob,
 } from '../types';
 
 function clampString(val: unknown, max: number, fallback = ''): string {
@@ -55,12 +72,24 @@ function sanitizeScheduleSlot(val: unknown): string {
   return /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?)?$/.test(cleaned) ? cleaned : '';
 }
 
+function sanitizeDocId(val: unknown): string | undefined {
+  if (typeof val !== 'string') return undefined;
+  const trimmed = val.trim().slice(0, 128);
+  if (!trimmed) return undefined;
+  return /^[a-zA-Z0-9_\-]+$/.test(trimmed) ? trimmed : undefined;
+}
+
 function clampStringArray(val: unknown, maxItems: number, maxItemLen = 280): string[] {
   if (!Array.isArray(val)) return [];
   return val
     .map((item) => (typeof item === 'string' ? item.trim().slice(0, maxItemLen) : ''))
     .filter(Boolean)
     .slice(0, maxItems);
+}
+
+function sanitizeEmail(val: unknown, fallback: string): string {
+  const cleaned = clampString(val, LIMITS.EMAIL_MAX, fallback);
+  return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cleaned) ? cleaned : fallback;
 }
 
 export async function ensureUserProfile(user: User): Promise<UserProfile> {
@@ -75,11 +104,14 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
     const safePhoto = sanitizeHttpsUrl(user.photoURL, 512);
     const payload = {
       uid: user.uid,
-      email: clampMinMaxString(user.email || `${user.uid}@user.local`, 3, 256, `${user.uid}@user.local`),
+      email: sanitizeEmail(user.email, `${user.uid}@user.local`),
       displayName: clampMinMaxString(user.displayName || 'Creator', 1, LIMITS.NAME_MAX, 'Creator'),
       ...(safePhoto ? { photoURL: safePhoto } : {}),
       handle: `@${clampString((user.displayName || 'creator').toLowerCase().replace(/[^a-z0-9]/g, ''), 24) || 'creator'}`,
       defaultTimezone: clampMinMaxString(timezone, 1, LIMITS.TIMEZONE_MAX, 'UTC'),
+      planTier: 'free' as PlanTier,
+      preferredAiModel: 'auto' as AiModelRouteId,
+      aiMonthlyCalls: 0,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
@@ -102,18 +134,27 @@ export async function updateUserProfileSettings(
     defaultHookStyle?: string;
     defaultWebhookUrl?: string;
     tiktokPublishMode?: 'direct_post' | 'inbox_draft' | 'webhook_relay';
-    tiktokPrivacyLevel?: 'PUBLIC_TO_EVERYONE' | 'MUTUAL_FOLLOW_FRIENDS' | 'SELF_ONLY';
+    tiktokPrivacyLevel?: TikTokPrivacyLevel;
     tiktokAllowDuet?: boolean;
     tiktokAllowStitch?: boolean;
     tiktokAllowComments?: boolean;
+    planTier?: PlanTier;
+    activeProjectId?: string;
+    preferredAiModel?: AiModelRouteId;
   },
 ): Promise<void> {
   const path = `users/${userId}`;
+  const cleanActiveProj =
+    updates.activeProjectId !== undefined
+      ? updates.activeProjectId === ''
+        ? ''
+        : sanitizeDocId(updates.activeProjectId)
+      : undefined;
   try {
     await updateDoc(doc(db, 'users', userId), {
-      displayName: clampString(updates.displayName, LIMITS.NAME_MAX, 'Creator'),
+      displayName: clampMinMaxString(updates.displayName, 1, LIMITS.NAME_MAX, 'Creator'),
       handle: clampString(updates.handle, LIMITS.HANDLE_MAX, '@creator'),
-      defaultTimezone: clampString(updates.defaultTimezone, LIMITS.TIMEZONE_MAX, 'UTC'),
+      defaultTimezone: clampMinMaxString(updates.defaultTimezone, 1, LIMITS.TIMEZONE_MAX, 'UTC'),
       ...(updates.preferredLanguage ? { preferredLanguage: updates.preferredLanguage } : {}),
       ...(updates.defaultDurationSec !== undefined
         ? {
@@ -134,11 +175,49 @@ export async function updateUserProfileSettings(
       ...(typeof updates.tiktokAllowDuet === 'boolean' ? { tiktokAllowDuet: updates.tiktokAllowDuet } : {}),
       ...(typeof updates.tiktokAllowStitch === 'boolean' ? { tiktokAllowStitch: updates.tiktokAllowStitch } : {}),
       ...(typeof updates.tiktokAllowComments === 'boolean' ? { tiktokAllowComments: updates.tiktokAllowComments } : {}),
+      ...(updates.planTier ? { planTier: updates.planTier } : {}),
+      ...(cleanActiveProj !== undefined ? { activeProjectId: cleanActiveProj } : {}),
+      ...(updates.preferredAiModel ? { preferredAiModel: updates.preferredAiModel } : {}),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
+}
+
+export async function incrementUserAiUsage(userId: string): Promise<void> {
+  const path = `users/${userId}`;
+  try {
+    await updateDoc(doc(db, 'users', userId), {
+      aiMonthlyCalls: increment(1),
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Non-blocking usage meter
+  }
+}
+
+// --- Subscriptions (all bounded with limit() for quota efficiency) ---
+export function subscribeProjects(
+  userId: string,
+  onData: (items: StudioProject[]) => void,
+): Unsubscribe {
+  const path = `users/${userId}/projects`;
+  const q = query(
+    collection(db, 'users', userId, 'projects'),
+    where('ownerId', '==', userId),
+    orderBy('updatedAt', 'desc'),
+    limit(50),
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      onData(snapshot.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<StudioProject, 'id'>) })));
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, path);
+    },
+  );
 }
 
 export function subscribeAutomations(
@@ -150,6 +229,7 @@ export function subscribeAutomations(
     collection(db, 'users', userId, 'automations'),
     where('ownerId', '==', userId),
     orderBy('updatedAt', 'desc'),
+    limit(100),
   );
   return onSnapshot(
     q,
@@ -172,6 +252,7 @@ export function subscribePosts(
     collection(db, 'users', userId, 'posts'),
     where('ownerId', '==', userId),
     orderBy('updatedAt', 'desc'),
+    limit(150),
   );
   return onSnapshot(
     q,
@@ -194,6 +275,7 @@ export function subscribeReplyRules(
     collection(db, 'users', userId, 'replyRules'),
     where('ownerId', '==', userId),
     orderBy('updatedAt', 'desc'),
+    limit(100),
   );
   return onSnapshot(
     q,
@@ -216,6 +298,7 @@ export function subscribeRuns(
     collection(db, 'users', userId, 'runs'),
     where('ownerId', '==', userId),
     orderBy('createdAt', 'desc'),
+    limit(200),
   );
   return onSnapshot(
     q,
@@ -229,9 +312,171 @@ export function subscribeRuns(
   );
 }
 
+export function subscribeVideoJobs(
+  userId: string,
+  onData: (items: VideoProductionJob[]) => void,
+): Unsubscribe {
+  const path = `users/${userId}/videoJobs`;
+  const q = query(
+    collection(db, 'users', userId, 'videoJobs'),
+    where('ownerId', '==', userId),
+    orderBy('updatedAt', 'desc'),
+    limit(100),
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      onData(snapshot.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<VideoProductionJob, 'id'>) })));
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, path);
+    },
+  );
+}
+
+export function subscribeSocialChannels(
+  userId: string,
+  onData: (items: SocialChannel[]) => void,
+): Unsubscribe {
+  const path = `users/${userId}/socialChannels`;
+  const q = query(
+    collection(db, 'users', userId, 'socialChannels'),
+    where('ownerId', '==', userId),
+    orderBy('updatedAt', 'desc'),
+    limit(50),
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      onData(snapshot.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SocialChannel, 'id'>) })));
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, path);
+    },
+  );
+}
+
+export function subscribeScheduledJobs(
+  userId: string,
+  onData: (items: ScheduledJob[]) => void,
+): Unsubscribe {
+  const path = `users/${userId}/scheduledJobs`;
+  const q = query(
+    collection(db, 'users', userId, 'scheduledJobs'),
+    where('ownerId', '==', userId),
+    orderBy('updatedAt', 'desc'),
+    limit(100),
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      onData(snapshot.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ScheduledJob, 'id'>) })));
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, path);
+    },
+  );
+}
+
+export function subscribeTeamMembers(
+  userId: string,
+  onData: (items: TeamMember[]) => void,
+): Unsubscribe {
+  const path = `users/${userId}/teamMembers`;
+  const q = query(
+    collection(db, 'users', userId, 'teamMembers'),
+    where('ownerId', '==', userId),
+    orderBy('updatedAt', 'desc'),
+    limit(50),
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      onData(snapshot.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<TeamMember, 'id'>) })));
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, path);
+    },
+  );
+}
+
+// --- Studio Projects CRUD ---
+export async function createProject(
+  userId: string,
+  input: {
+    name: string;
+    handle: string;
+    niche: string;
+    defaultLanguage: AppLanguage;
+    coverKey: CoverKey;
+    accentColor: 'cyan' | 'rose' | 'emerald' | 'amber';
+  },
+): Promise<string> {
+  const ref = doc(collection(db, 'users', userId, 'projects'));
+  const path = `users/${userId}/projects/${ref.id}`;
+  try {
+    await setDoc(ref, {
+      ownerId: userId,
+      name: clampMinMaxString(input.name, 2, LIMITS.NAME_MAX, 'Studio Project'),
+      handle: clampString(input.handle, LIMITS.HANDLE_MAX, '@creator'),
+      niche: clampMinMaxString(input.niche, 2, LIMITS.NICHE_MAX, 'General'),
+      defaultLanguage: input.defaultLanguage,
+      coverKey: input.coverKey,
+      accentColor: input.accentColor,
+      status: 'active',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return ref.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateProject(
+  userId: string,
+  projectId: string,
+  input: {
+    name: string;
+    handle: string;
+    niche: string;
+    defaultLanguage: AppLanguage;
+    coverKey: CoverKey;
+    accentColor: 'cyan' | 'rose' | 'emerald' | 'amber';
+    status: 'active' | 'archived';
+  },
+): Promise<void> {
+  const path = `users/${userId}/projects/${projectId}`;
+  try {
+    await updateDoc(doc(db, 'users', userId, 'projects', projectId), {
+      name: clampMinMaxString(input.name, 2, LIMITS.NAME_MAX, 'Studio Project'),
+      handle: clampString(input.handle, LIMITS.HANDLE_MAX, '@creator'),
+      niche: clampMinMaxString(input.niche, 2, LIMITS.NICHE_MAX, 'General'),
+      defaultLanguage: input.defaultLanguage,
+      coverKey: input.coverKey,
+      accentColor: input.accentColor,
+      status: input.status,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteProject(userId: string, projectId: string): Promise<void> {
+  const path = `users/${userId}/projects/${projectId}`;
+  try {
+    await deleteDoc(doc(db, 'users', userId, 'projects', projectId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// --- Automations CRUD ---
 export async function createAutomation(
   userId: string,
   input: {
+    projectId?: string;
     name: string;
     niche: string;
     triggerType: TriggerType;
@@ -247,9 +492,11 @@ export async function createAutomation(
   const ref = doc(collection(db, 'users', userId, 'automations'));
   const path = `users/${userId}/automations/${ref.id}`;
   const cleanWebhook = sanitizeHttpsUrl(input.webhookUrl, LIMITS.WEBHOOK_MAX);
+  const cleanProj = sanitizeDocId(input.projectId);
   try {
     await setDoc(ref, {
       ownerId: userId,
+      ...(cleanProj ? { projectId: cleanProj } : {}),
       name: clampMinMaxString(input.name, 2, LIMITS.NAME_MAX, 'Pipeline'),
       niche: clampMinMaxString(input.niche, 2, LIMITS.NICHE_MAX, 'General'),
       triggerType: input.triggerType,
@@ -348,9 +595,11 @@ export async function deleteAutomation(userId: string, automationId: string): Pr
   }
 }
 
+// --- Posts CRUD ---
 export async function createPost(
   userId: string,
   input: {
+    projectId?: string;
     automationId?: string;
     title: string;
     niche: string;
@@ -365,15 +614,19 @@ export async function createPost(
     scheduledFor?: string;
     coverKey: CoverKey;
     status: PostStatus;
+    viralScore?: number;
   },
 ): Promise<string> {
   const ref = doc(collection(db, 'users', userId, 'posts'));
   const path = `users/${userId}/posts/${ref.id}`;
   const cleanSchedule = sanitizeScheduleSlot(input.scheduledFor);
+  const cleanProj = sanitizeDocId(input.projectId);
+  const cleanAuto = sanitizeDocId(input.automationId);
   try {
     await setDoc(ref, {
       ownerId: userId,
-      ...(input.automationId ? { automationId: clampString(input.automationId, 128) } : {}),
+      ...(cleanProj ? { projectId: cleanProj } : {}),
+      ...(cleanAuto ? { automationId: cleanAuto } : {}),
       title: clampMinMaxString(input.title, 2, LIMITS.TITLE_MAX, 'Untitled Script'),
       niche: clampMinMaxString(input.niche, 2, LIMITS.NICHE_MAX, 'General'),
       hook: clampMinMaxString(input.hook, 2, LIMITS.HOOK_MAX, 'Opening hook'),
@@ -387,6 +640,9 @@ export async function createPost(
       ...(cleanSchedule ? { scheduledFor: cleanSchedule } : {}),
       coverKey: input.coverKey,
       status: input.status,
+      ...(typeof input.viralScore === 'number'
+        ? { viralScore: Math.min(Math.max(Math.round(input.viralScore), 0), 100) }
+        : {}),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -413,6 +669,7 @@ export async function updatePost(
     scheduledFor?: string;
     coverKey: CoverKey;
     status: PostStatus;
+    viralScore?: number;
   },
 ): Promise<void> {
   const path = `users/${userId}/posts/${postId}`;
@@ -431,6 +688,25 @@ export async function updatePost(
       scheduledFor: sanitizeScheduleSlot(input.scheduledFor),
       coverKey: input.coverKey,
       status: input.status,
+      ...(typeof input.viralScore === 'number'
+        ? { viralScore: Math.min(Math.max(Math.round(input.viralScore), 0), 100) }
+        : {}),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updatePostViralScore(
+  userId: string,
+  postId: string,
+  viralScore: number,
+): Promise<void> {
+  const path = `users/${userId}/posts/${postId}`;
+  try {
+    await updateDoc(doc(db, 'users', userId, 'posts', postId), {
+      viralScore: Math.min(Math.max(Math.round(viralScore), 0), 100),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -465,9 +741,11 @@ export async function deletePost(userId: string, postId: string): Promise<void> 
   }
 }
 
+// --- Reply Rules CRUD ---
 export async function createReplyRule(
   userId: string,
   input: {
+    projectId?: string;
     keyword: string;
     matchMode: ReplyMatchMode;
     publicReply: string;
@@ -477,12 +755,14 @@ export async function createReplyRule(
 ): Promise<string> {
   const ref = doc(collection(db, 'users', userId, 'replyRules'));
   const path = `users/${userId}/replyRules/${ref.id}`;
+  const cleanProj = sanitizeDocId(input.projectId);
   try {
     await setDoc(ref, {
       ownerId: userId,
-      keyword: clampString(input.keyword, LIMITS.KEYWORD_MAX),
+      ...(cleanProj ? { projectId: cleanProj } : {}),
+      keyword: clampMinMaxString(input.keyword, 1, LIMITS.KEYWORD_MAX, 'INFO'),
       matchMode: input.matchMode,
-      publicReply: clampString(input.publicReply, LIMITS.PUBLIC_REPLY_MAX),
+      publicReply: clampMinMaxString(input.publicReply, 1, LIMITS.PUBLIC_REPLY_MAX, 'Thanks!'),
       dmFollowUp: clampString(input.dmFollowUp, LIMITS.DM_FOLLOWUP_MAX),
       isActive: Boolean(input.isActive),
       createdAt: serverTimestamp(),
@@ -519,9 +799,11 @@ export async function deleteReplyRule(userId: string, ruleId: string): Promise<v
   }
 }
 
+// --- Automation Run Logs ---
 export async function logAutomationRun(
   userId: string,
   input: {
+    projectId?: string;
     automationId: string;
     automationName: string;
     actionType: RunActionType;
@@ -532,15 +814,19 @@ export async function logAutomationRun(
 ): Promise<void> {
   const ref = doc(collection(db, 'users', userId, 'runs'));
   const path = `users/${userId}/runs/${ref.id}`;
+  const cleanProj = sanitizeDocId(input.projectId);
+  const cleanPostId = sanitizeDocId(input.postId);
+  const cleanAutoId = sanitizeDocId(input.automationId) || 'manual';
   try {
     await setDoc(ref, {
       ownerId: userId,
-      automationId: clampString(input.automationId, 128, 'manual'),
-      automationName: clampString(input.automationName, LIMITS.NAME_MAX, 'Studio Run'),
+      ...(cleanProj ? { projectId: cleanProj } : {}),
+      automationId: cleanAutoId,
+      automationName: clampMinMaxString(input.automationName, 1, LIMITS.NAME_MAX, 'Studio Run'),
       actionType: input.actionType,
       outcome: input.outcome,
-      summary: clampString(input.summary, 400, 'Completed'),
-      ...(input.postId ? { postId: clampString(input.postId, 128) } : {}),
+      summary: clampMinMaxString(input.summary, 1, LIMITS.SUMMARY_MAX, 'Completed'),
+      ...(cleanPostId ? { postId: cleanPostId } : {}),
       createdAt: serverTimestamp(),
     });
   } catch (error) {
@@ -548,12 +834,312 @@ export async function logAutomationRun(
   }
 }
 
+// --- Video Production Jobs CRUD ---
+export async function createVideoJob(
+  userId: string,
+  input: {
+    projectId?: string;
+    postId?: string;
+    title: string;
+    aspectRatio: '9:16' | '1:1' | '16:9';
+    coverKey: CoverKey;
+    durationSec: number;
+    stylePreset: string;
+    status: VideoJobStatus;
+    sceneCount: number;
+    subtitleFormat: 'srt' | 'vtt';
+    notes?: string;
+  },
+): Promise<string> {
+  const ref = doc(collection(db, 'users', userId, 'videoJobs'));
+  const path = `users/${userId}/videoJobs/${ref.id}`;
+  const cleanProj = sanitizeDocId(input.projectId);
+  const cleanPost = sanitizeDocId(input.postId);
+  try {
+    await setDoc(ref, {
+      ownerId: userId,
+      ...(cleanProj ? { projectId: cleanProj } : {}),
+      ...(cleanPost ? { postId: cleanPost } : {}),
+      title: clampMinMaxString(input.title, 2, LIMITS.TITLE_MAX, 'Video Render'),
+      aspectRatio: input.aspectRatio,
+      coverKey: input.coverKey,
+      durationSec: Math.min(Math.max(Math.round(input.durationSec), LIMITS.DURATION_MIN), LIMITS.DURATION_MAX),
+      stylePreset: clampMinMaxString(input.stylePreset, 2, 80, 'Neon Kinetic'),
+      status: input.status,
+      sceneCount: Math.min(Math.max(Math.round(input.sceneCount), 0), LIMITS.SCENES_MAX),
+      subtitleFormat: input.subtitleFormat,
+      ...(input.notes ? { notes: clampString(input.notes, LIMITS.NOTES_MAX) } : {}),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return ref.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateVideoJobStatus(
+  userId: string,
+  jobId: string,
+  status: VideoJobStatus,
+  notes?: string,
+): Promise<void> {
+  const path = `users/${userId}/videoJobs/${jobId}`;
+  try {
+    await updateDoc(doc(db, 'users', userId, 'videoJobs', jobId), {
+      status,
+      ...(notes !== undefined ? { notes: clampString(notes, LIMITS.NOTES_MAX) } : {}),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteVideoJob(userId: string, jobId: string): Promise<void> {
+  const path = `users/${userId}/videoJobs/${jobId}`;
+  try {
+    await deleteDoc(doc(db, 'users', userId, 'videoJobs', jobId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// --- Social Channels CRUD ---
+export async function createSocialChannel(
+  userId: string,
+  input: {
+    projectId?: string;
+    platform: SocialPlatform;
+    accountName: string;
+    handle: string;
+    webhookUrl?: string;
+    defaultPrivacy: TikTokPrivacyLevel;
+    autoHashtags: boolean;
+    status: SocialChannelStatus;
+  },
+): Promise<string> {
+  const ref = doc(collection(db, 'users', userId, 'socialChannels'));
+  const path = `users/${userId}/socialChannels/${ref.id}`;
+  const cleanProj = sanitizeDocId(input.projectId);
+  const cleanWebhook = sanitizeHttpsUrl(input.webhookUrl, LIMITS.WEBHOOK_MAX);
+  try {
+    await setDoc(ref, {
+      ownerId: userId,
+      ...(cleanProj ? { projectId: cleanProj } : {}),
+      platform: input.platform,
+      accountName: clampMinMaxString(input.accountName, 2, LIMITS.NAME_MAX, 'Channel'),
+      handle: clampString(input.handle, LIMITS.HANDLE_MAX, '@channel'),
+      ...(cleanWebhook ? { webhookUrl: cleanWebhook } : {}),
+      defaultPrivacy: input.defaultPrivacy,
+      autoHashtags: Boolean(input.autoHashtags),
+      status: input.status,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return ref.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateSocialChannelStatus(
+  userId: string,
+  channelId: string,
+  status: SocialChannelStatus,
+): Promise<void> {
+  const path = `users/${userId}/socialChannels/${channelId}`;
+  try {
+    await updateDoc(doc(db, 'users', userId, 'socialChannels', channelId), {
+      status,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteSocialChannel(userId: string, channelId: string): Promise<void> {
+  const path = `users/${userId}/socialChannels/${channelId}`;
+  try {
+    await deleteDoc(doc(db, 'users', userId, 'socialChannels', channelId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// --- Server-side Scheduled Jobs CRUD ---
+export async function createScheduledJob(
+  userId: string,
+  input: {
+    projectId?: string;
+    postId?: string;
+    name: string;
+    platform: SocialPlatform;
+    cadenceExpr: string;
+    intervalMinutes: number;
+    timezone: string;
+    webhookUrl?: string;
+    maxRetries: number;
+    status: SchedulerJobStatus;
+    nextRunAtIso?: string;
+  },
+): Promise<string> {
+  const ref = doc(collection(db, 'users', userId, 'scheduledJobs'));
+  const path = `users/${userId}/scheduledJobs/${ref.id}`;
+  const cleanProj = sanitizeDocId(input.projectId);
+  const cleanPost = sanitizeDocId(input.postId);
+  const cleanWebhook = sanitizeHttpsUrl(input.webhookUrl, LIMITS.WEBHOOK_MAX);
+  try {
+    await setDoc(ref, {
+      ownerId: userId,
+      ...(cleanProj ? { projectId: cleanProj } : {}),
+      ...(cleanPost ? { postId: cleanPost } : {}),
+      name: clampMinMaxString(input.name, 2, LIMITS.NAME_MAX, 'Scheduled Publish'),
+      platform: input.platform,
+      cadenceExpr: clampMinMaxString(input.cadenceExpr, 1, LIMITS.CRON_MAX, 'Daily 09:00'),
+      intervalMinutes: Math.min(Math.max(Math.round(input.intervalMinutes), 1), 43200),
+      timezone: clampMinMaxString(input.timezone, 1, LIMITS.TIMEZONE_MAX, 'Asia/Jakarta'),
+      ...(cleanWebhook ? { webhookUrl: cleanWebhook } : {}),
+      maxRetries: Math.min(Math.max(Math.round(input.maxRetries), 0), 10),
+      retryCount: 0,
+      status: input.status,
+      ...(input.nextRunAtIso ? { nextRunAtIso: clampString(input.nextRunAtIso, 40) } : {}),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return ref.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateScheduledJobState(
+  userId: string,
+  jobId: string,
+  updates: {
+    status: SchedulerJobStatus;
+    retryCount: number;
+    lastOutcome?: string;
+    nextRunAtIso?: string;
+  },
+): Promise<void> {
+  const path = `users/${userId}/scheduledJobs/${jobId}`;
+  try {
+    await updateDoc(doc(db, 'users', userId, 'scheduledJobs', jobId), {
+      status: updates.status,
+      retryCount: Math.min(Math.max(Math.round(updates.retryCount), 0), 100),
+      ...(updates.lastOutcome !== undefined ? { lastOutcome: clampString(updates.lastOutcome, 400) } : {}),
+      ...(updates.nextRunAtIso !== undefined ? { nextRunAtIso: clampString(updates.nextRunAtIso, 40) } : {}),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteScheduledJob(userId: string, jobId: string): Promise<void> {
+  const path = `users/${userId}/scheduledJobs/${jobId}`;
+  try {
+    await deleteDoc(doc(db, 'users', userId, 'scheduledJobs', jobId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// --- SaaS Team Members CRUD ---
+export async function createTeamMember(
+  userId: string,
+  input: {
+    email: string;
+    displayName: string;
+    role: TeamRole;
+    status: TeamMemberStatus;
+  },
+): Promise<string> {
+  const ref = doc(collection(db, 'users', userId, 'teamMembers'));
+  const path = `users/${userId}/teamMembers/${ref.id}`;
+  try {
+    await setDoc(ref, {
+      ownerId: userId,
+      email: sanitizeEmail(input.email, 'member@example.com'),
+      displayName: clampMinMaxString(input.displayName, 1, LIMITS.NAME_MAX, 'Team Member'),
+      role: input.role,
+      status: input.status,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return ref.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateTeamMemberRole(
+  userId: string,
+  memberId: string,
+  role: TeamRole,
+  status: TeamMemberStatus,
+): Promise<void> {
+  const path = `users/${userId}/teamMembers/${memberId}`;
+  try {
+    await updateDoc(doc(db, 'users', userId, 'teamMembers', memberId), {
+      role,
+      status,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteTeamMember(userId: string, memberId: string): Promise<void> {
+  const path = `users/${userId}/teamMembers/${memberId}`;
+  try {
+    await deleteDoc(doc(db, 'users', userId, 'teamMembers', memberId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// --- Safe Owner-Scoped Workspace Cleanup (for Secure Account Management) ---
+export async function clearUserSubcollection(
+  userId: string,
+  subcollection:
+    | 'automations'
+    | 'posts'
+    | 'replyRules'
+    | 'runs'
+    | 'videoJobs'
+    | 'scheduledJobs'
+    | 'socialChannels',
+): Promise<number> {
+  const path = `users/${userId}/${subcollection}`;
+  try {
+    const q = query(
+      collection(db, 'users', userId, subcollection),
+      where('ownerId', '==', userId),
+      limit(100),
+    );
+    const snap = await getDocs(q);
+    if (snap.empty) return 0;
+    const batch = writeBatch(db);
+    snap.docs.forEach((d) => batch.delete(d.ref));
+    await batch.commit();
+    return snap.size;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 export async function seedStarterWorkspace(
   userId: string,
   language: AppLanguage = 'en',
+  projectId?: string,
 ): Promise<void> {
   if (language === 'id') {
     await createAutomation(userId, {
+      projectId,
       name: 'Bedah Produk Harian',
       niche: 'Perlengkapan Kreator & Teknologi',
       triggerType: 'schedule',
@@ -565,6 +1151,7 @@ export async function seedStarterWorkspace(
       status: 'active',
     });
     await createAutomation(userId, {
+      projectId,
       name: 'Panduan Alur Studio',
       niche: 'Produksi Video Pendek',
       triggerType: 'schedule',
@@ -576,6 +1163,7 @@ export async function seedStarterWorkspace(
       status: 'active',
     });
     await createAutomation(userId, {
+      projectId,
       name: 'Penjawab Komentar ke Naskah',
       niche: 'Tanya Jawab Audiens',
       triggerType: 'comment_keyword',
@@ -587,6 +1175,7 @@ export async function seedStarterWorkspace(
       status: 'paused',
     });
     await createReplyRule(userId, {
+      projectId,
       keyword: 'RIG',
       matchMode: 'contains',
       publicReply: 'Daftar lengkap perlengkapan studio sudah kami kirim ke DM kamu.',
@@ -597,6 +1186,7 @@ export async function seedStarterWorkspace(
   }
 
   await createAutomation(userId, {
+    projectId,
     name: 'Daily Product Breakdown',
     niche: 'Creator Gear & Tech',
     triggerType: 'schedule',
@@ -608,6 +1198,7 @@ export async function seedStarterWorkspace(
     status: 'active',
   });
   await createAutomation(userId, {
+    projectId,
     name: 'Studio Workflow Walkthrough',
     niche: 'Short-Form Production',
     triggerType: 'schedule',
@@ -619,6 +1210,7 @@ export async function seedStarterWorkspace(
     status: 'active',
   });
   await createAutomation(userId, {
+    projectId,
     name: 'Comment-to-Script Responder',
     niche: 'Audience Q&A',
     triggerType: 'comment_keyword',
@@ -630,6 +1222,7 @@ export async function seedStarterWorkspace(
     status: 'paused',
   });
   await createReplyRule(userId, {
+    projectId,
     keyword: 'RIG',
     matchMode: 'contains',
     publicReply: 'Sent the full studio desk gear breakdown to your messages.',

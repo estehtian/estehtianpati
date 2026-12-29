@@ -28,10 +28,6 @@ service cloud.firestore {
       return resource.data;
     }
 
-    function isOwner(userId) {
-      return isSignedIn() && request.auth.uid == userId;
-    }
-
     function isVerifiedOwner(userId) {
       return isVerifiedUser() && request.auth.uid == userId;
     }
@@ -44,8 +40,16 @@ service cloud.firestore {
       return key is string && key in ['studio', 'product', 'workflow'];
     }
 
+    function isValidPlatform(p) {
+      return p is string && p in ['tiktok', 'youtube_shorts', 'instagram_reels', 'facebook_reels', 'webhook'];
+    }
+
     function isValidHttpsUrlOrEmpty(url) {
       return url is string && url.size() <= 512 && (url == '' || url.matches('^https://[^\\s]+$'));
+    }
+
+    function isValidEmail(email) {
+      return email is string && email.size() >= 3 && email.size() <= 256 && email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$');
     }
 
     function isBoundedStringArray(arr, maxLen) {
@@ -62,12 +66,13 @@ service cloud.firestore {
           'uid', 'email', 'displayName', 'photoURL', 'handle', 'defaultTimezone', 'preferredLanguage',
           'defaultDurationSec', 'defaultHookStyle', 'defaultWebhookUrl',
           'tiktokPublishMode', 'tiktokPrivacyLevel', 'tiktokAllowDuet', 'tiktokAllowStitch', 'tiktokAllowComments',
+          'planTier', 'activeProjectId', 'preferredAiModel', 'aiMonthlyCalls',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.uid)
         && data.uid == userId
         && data.uid == request.auth.uid
-        && data.email is string && data.email.size() >= 3 && data.email.size() <= 256 && data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
+        && isValidEmail(data.email)
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
         && (!('photoURL' in data) || isValidHttpsUrlOrEmpty(data.photoURL))
         && (!('handle' in data) || (data.handle is string && data.handle.size() <= 64))
@@ -81,6 +86,33 @@ service cloud.firestore {
         && (!('tiktokAllowDuet' in data) || data.tiktokAllowDuet is bool)
         && (!('tiktokAllowStitch' in data) || data.tiktokAllowStitch is bool)
         && (!('tiktokAllowComments' in data) || data.tiktokAllowComments is bool)
+        && (!('planTier' in data) || (data.planTier is string && data.planTier in ['free', 'pro', 'agency']))
+        && (!('activeProjectId' in data) || (data.activeProjectId is string && data.activeProjectId.size() <= 128 && (data.activeProjectId == '' || isValidId(data.activeProjectId))))
+        && (!('preferredAiModel' in data) || (data.preferredAiModel is string && data.preferredAiModel in ['auto', 'gemini-4-hydrogen', 'gemini-helium', 'gemini-3.5-flash-lite']))
+        && (!('aiMonthlyCalls' in data) || (data.aiMonthlyCalls is int && data.aiMonthlyCalls >= 0 && data.aiMonthlyCalls <= 1000000))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProject(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'handle', 'niche', 'defaultLanguage',
+          'coverKey', 'accentColor', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'handle', 'niche', 'defaultLanguage',
+          'coverKey', 'accentColor', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && data.handle is string && data.handle.size() <= 64
+        && data.niche is string && data.niche.size() >= 2 && data.niche.size() <= 80
+        && data.defaultLanguage is string && data.defaultLanguage in ['en', 'id']
+        && isValidCoverKey(data.coverKey)
+        && data.accentColor is string && data.accentColor in ['cyan', 'rose', 'emerald', 'amber']
+        && data.status is string && data.status in ['active', 'archived']
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -92,13 +124,14 @@ service cloud.firestore {
           'status', 'runCount', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'name', 'niche', 'triggerType', 'cadenceLabel',
+          'ownerId', 'projectId', 'name', 'niche', 'triggerType', 'cadenceLabel',
           'targetDurationSec', 'hookStyle', 'ctaTemplate', 'webhookUrl',
           'coverKey', 'status', 'runCount', 'lastRunAt', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
         && data.ownerId == userId
         && data.ownerId == request.auth.uid
+        && (!('projectId' in data) || isValidId(data.projectId))
         && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
         && data.niche is string && data.niche.size() >= 2 && data.niche.size() <= 80
         && data.triggerType is string && data.triggerType in ['schedule', 'trend_alert', 'comment_keyword']
@@ -122,13 +155,14 @@ service cloud.firestore {
           'durationSec', 'coverKey', 'status', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'automationId', 'title', 'niche', 'hook', 'hookVariants', 'scriptBody',
+          'ownerId', 'projectId', 'automationId', 'title', 'niche', 'hook', 'hookVariants', 'scriptBody',
           'visualCues', 'caption', 'hashtags', 'audioDirection',
-          'durationSec', 'scheduledFor', 'coverKey', 'status', 'createdAt', 'updatedAt'
+          'durationSec', 'scheduledFor', 'coverKey', 'status', 'viralScore', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
         && data.ownerId == userId
         && data.ownerId == request.auth.uid
+        && (!('projectId' in data) || isValidId(data.projectId))
         && (!('automationId' in data) || isValidId(data.automationId))
         && data.title is string && data.title.size() >= 2 && data.title.size() <= 140
         && data.niche is string && data.niche.size() >= 2 && data.niche.size() <= 80
@@ -143,6 +177,7 @@ service cloud.firestore {
         && (!('scheduledFor' in data) || (data.scheduledFor is string && data.scheduledFor.size() <= 40 && (data.scheduledFor == '' || data.scheduledFor.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}(:[0-9]{2})?)?$'))))
         && isValidCoverKey(data.coverKey)
         && data.status is string && data.status in ['draft', 'scheduled', 'published', 'archived']
+        && (!('viralScore' in data) || (data.viralScore is int && data.viralScore >= 0 && data.viralScore <= 100))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -153,12 +188,13 @@ service cloud.firestore {
           'isActive', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'keyword', 'matchMode', 'publicReply', 'dmFollowUp',
+          'ownerId', 'projectId', 'keyword', 'matchMode', 'publicReply', 'dmFollowUp',
           'isActive', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
         && data.ownerId == userId
         && data.ownerId == request.auth.uid
+        && (!('projectId' in data) || isValidId(data.projectId))
         && data.keyword is string && data.keyword.size() >= 1 && data.keyword.size() <= 64
         && data.matchMode is string && data.matchMode in ['exact', 'contains']
         && data.publicReply is string && data.publicReply.size() >= 1 && data.publicReply.size() <= 300
@@ -173,18 +209,121 @@ service cloud.firestore {
           'ownerId', 'automationId', 'automationName', 'actionType', 'outcome', 'summary', 'createdAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'automationId', 'automationName', 'actionType', 'outcome', 'summary', 'postId', 'createdAt'
+          'ownerId', 'projectId', 'automationId', 'automationName', 'actionType', 'outcome', 'summary', 'postId', 'createdAt'
         ])
         && isValidId(data.ownerId)
         && data.ownerId == userId
         && data.ownerId == request.auth.uid
+        && (!('projectId' in data) || isValidId(data.projectId))
         && isValidId(data.automationId)
         && data.automationName is string && data.automationName.size() >= 1 && data.automationName.size() <= 120
-        && data.actionType is string && data.actionType in ['ai_generate', 'webhook_dispatch', 'reply_draft', 'tiktok_dispatch']
+        && data.actionType is string && data.actionType in [
+          'ai_generate', 'webhook_dispatch', 'reply_draft', 'tiktok_dispatch',
+          'video_render', 'scheduler_run', 'social_dispatch', 'intelligence_scan'
+        ]
         && data.outcome is string && data.outcome in ['succeeded', 'failed']
         && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 400
         && (!('postId' in data) || isValidId(data.postId))
         && data.createdAt is timestamp;
+    }
+
+    function isValidVideoJob(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'aspectRatio', 'coverKey', 'durationSec',
+          'stylePreset', 'status', 'sceneCount', 'subtitleFormat', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'projectId', 'postId', 'title', 'aspectRatio', 'coverKey', 'durationSec',
+          'stylePreset', 'status', 'sceneCount', 'subtitleFormat', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && (!('projectId' in data) || isValidId(data.projectId))
+        && (!('postId' in data) || isValidId(data.postId))
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 140
+        && data.aspectRatio is string && data.aspectRatio in ['9:16', '1:1', '16:9']
+        && isValidCoverKey(data.coverKey)
+        && data.durationSec is int && data.durationSec >= 5 && data.durationSec <= 600
+        && data.stylePreset is string && data.stylePreset.size() >= 2 && data.stylePreset.size() <= 80
+        && data.status is string && data.status in ['queued', 'storyboarding', 'rendering', 'ready', 'failed']
+        && data.sceneCount is int && data.sceneCount >= 0 && data.sceneCount <= 12
+        && data.subtitleFormat is string && data.subtitleFormat in ['srt', 'vtt']
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 600))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSocialChannel(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'platform', 'accountName', 'handle', 'defaultPrivacy',
+          'autoHashtags', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'projectId', 'platform', 'accountName', 'handle', 'webhookUrl',
+          'defaultPrivacy', 'autoHashtags', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && (!('projectId' in data) || isValidId(data.projectId))
+        && isValidPlatform(data.platform)
+        && data.accountName is string && data.accountName.size() >= 2 && data.accountName.size() <= 120
+        && data.handle is string && data.handle.size() <= 64
+        && (!('webhookUrl' in data) || isValidHttpsUrlOrEmpty(data.webhookUrl))
+        && data.defaultPrivacy is string && data.defaultPrivacy in ['PUBLIC_TO_EVERYONE', 'MUTUAL_FOLLOW_FRIENDS', 'SELF_ONLY']
+        && data.autoHashtags is bool
+        && data.status is string && data.status in ['connected', 'pending', 'paused', 'error']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidScheduledJob(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'platform', 'cadenceExpr', 'intervalMinutes',
+          'timezone', 'maxRetries', 'retryCount', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'projectId', 'postId', 'name', 'platform', 'cadenceExpr', 'intervalMinutes',
+          'timezone', 'webhookUrl', 'maxRetries', 'retryCount', 'status',
+          'lastOutcome', 'nextRunAtIso', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && (!('projectId' in data) || isValidId(data.projectId))
+        && (!('postId' in data) || isValidId(data.postId))
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && isValidPlatform(data.platform)
+        && data.cadenceExpr is string && data.cadenceExpr.size() >= 1 && data.cadenceExpr.size() <= 80
+        && data.intervalMinutes is int && data.intervalMinutes >= 1 && data.intervalMinutes <= 43200
+        && data.timezone is string && data.timezone.size() >= 1 && data.timezone.size() <= 64
+        && (!('webhookUrl' in data) || isValidHttpsUrlOrEmpty(data.webhookUrl))
+        && data.maxRetries is int && data.maxRetries >= 0 && data.maxRetries <= 10
+        && data.retryCount is int && data.retryCount >= 0 && data.retryCount <= 100
+        && data.status is string && data.status in ['active', 'paused', 'running', 'failed', 'completed']
+        && (!('lastOutcome' in data) || (data.lastOutcome is string && data.lastOutcome.size() <= 400))
+        && (!('nextRunAtIso' in data) || (data.nextRunAtIso is string && data.nextRunAtIso.size() <= 40))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTeamMember(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'email', 'displayName', 'role', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'email', 'displayName', 'role', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidEmail(data.email)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role is string && data.role in ['owner', 'admin', 'editor', 'viewer']
+        && data.status is string && data.status in ['active', 'invited', 'paused']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     // --- Collection Rules ---
@@ -207,9 +346,35 @@ service cloud.firestore {
           'displayName', 'photoURL', 'handle', 'defaultTimezone', 'preferredLanguage',
           'defaultDurationSec', 'defaultHookStyle', 'defaultWebhookUrl',
           'tiktokPublishMode', 'tiktokPrivacyLevel', 'tiktokAllowDuet', 'tiktokAllowStitch', 'tiktokAllowComments',
+          'planTier', 'activeProjectId', 'preferredAiModel', 'aiMonthlyCalls',
           'updatedAt'
         ]);
       allow delete: if false;
+
+      match /projects/{projectId} {
+        allow get: if isValidId(userId) && isValidId(projectId) && isVerifiedOwner(userId) && parentUserExists(userId);
+        allow list: if isValidId(userId) && isVerifiedOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(projectId)
+          && isVerifiedOwner(userId)
+          && isValidProject(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isValidId(userId) && isValidId(projectId)
+          && isVerifiedOwner(userId)
+          && isValidProject(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId)
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'handle', 'niche', 'defaultLanguage', 'coverKey', 'accentColor', 'status', 'updatedAt'
+            ]) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          );
+        allow delete: if isValidId(userId) && isValidId(projectId) && isVerifiedOwner(userId) && parentUserExists(userId);
+      }
 
       match /automations/{automationId} {
         allow get: if isValidId(userId) && isValidId(automationId) && isVerifiedOwner(userId) && parentUserExists(userId);
@@ -229,7 +394,7 @@ service cloud.firestore {
           && parentUserExists(userId)
           && (
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'name', 'niche', 'triggerType', 'cadenceLabel', 'targetDurationSec',
+              'projectId', 'name', 'niche', 'triggerType', 'cadenceLabel', 'targetDurationSec',
               'hookStyle', 'ctaTemplate', 'webhookUrl', 'coverKey', 'status', 'updatedAt'
             ]) ||
             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
@@ -260,11 +425,12 @@ service cloud.firestore {
           && parentUserExists(userId)
           && (
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'title', 'niche', 'hook', 'hookVariants', 'scriptBody',
+              'projectId', 'title', 'niche', 'hook', 'hookVariants', 'scriptBody',
               'visualCues', 'caption', 'hashtags', 'audioDirection',
-              'durationSec', 'scheduledFor', 'coverKey', 'status', 'updatedAt'
+              'durationSec', 'scheduledFor', 'coverKey', 'status', 'viralScore', 'updatedAt'
             ]) ||
             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'scheduledFor', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['viralScore', 'updatedAt']) ||
             incoming().diff(existing()).affectedKeys().hasOnly(['hook', 'updatedAt'])
           );
         allow delete: if isValidId(userId) && isValidId(postId) && isVerifiedOwner(userId) && parentUserExists(userId);
@@ -288,7 +454,7 @@ service cloud.firestore {
           && parentUserExists(userId)
           && (
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'keyword', 'matchMode', 'publicReply', 'dmFollowUp', 'isActive', 'updatedAt'
+              'projectId', 'keyword', 'matchMode', 'publicReply', 'dmFollowUp', 'isActive', 'updatedAt'
             ]) ||
             incoming().diff(existing()).affectedKeys().hasOnly(['isActive', 'updatedAt'])
           );
@@ -305,6 +471,108 @@ service cloud.firestore {
           && parentUserExists(userId);
         allow update: if false;
         allow delete: if isValidId(userId) && isValidId(runId) && isVerifiedOwner(userId) && parentUserExists(userId);
+      }
+
+      match /videoJobs/{jobId} {
+        allow get: if isValidId(userId) && isValidId(jobId) && isVerifiedOwner(userId) && parentUserExists(userId);
+        allow list: if isValidId(userId) && isVerifiedOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(jobId)
+          && isVerifiedOwner(userId)
+          && isValidVideoJob(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isValidId(userId) && isValidId(jobId)
+          && isVerifiedOwner(userId)
+          && isValidVideoJob(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId)
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'aspectRatio', 'coverKey', 'durationSec', 'stylePreset',
+              'status', 'sceneCount', 'subtitleFormat', 'notes', 'updatedAt'
+            ]) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt'])
+          );
+        allow delete: if isValidId(userId) && isValidId(jobId) && isVerifiedOwner(userId) && parentUserExists(userId);
+      }
+
+      match /socialChannels/{channelId} {
+        allow get: if isValidId(userId) && isValidId(channelId) && isVerifiedOwner(userId) && parentUserExists(userId);
+        allow list: if isValidId(userId) && isVerifiedOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(channelId)
+          && isVerifiedOwner(userId)
+          && isValidSocialChannel(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isValidId(userId) && isValidId(channelId)
+          && isVerifiedOwner(userId)
+          && isValidSocialChannel(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId)
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'projectId', 'accountName', 'handle', 'webhookUrl',
+              'defaultPrivacy', 'autoHashtags', 'status', 'updatedAt'
+            ]) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          );
+        allow delete: if isValidId(userId) && isValidId(channelId) && isVerifiedOwner(userId) && parentUserExists(userId);
+      }
+
+      match /scheduledJobs/{jobId} {
+        allow get: if isValidId(userId) && isValidId(jobId) && isVerifiedOwner(userId) && parentUserExists(userId);
+        allow list: if isValidId(userId) && isVerifiedOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(jobId)
+          && isVerifiedOwner(userId)
+          && isValidScheduledJob(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isValidId(userId) && isValidId(jobId)
+          && isVerifiedOwner(userId)
+          && isValidScheduledJob(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId)
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'projectId', 'postId', 'name', 'platform', 'cadenceExpr', 'intervalMinutes',
+              'timezone', 'webhookUrl', 'maxRetries', 'retryCount', 'status',
+              'lastOutcome', 'nextRunAtIso', 'updatedAt'
+            ]) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'retryCount', 'lastOutcome', 'nextRunAtIso', 'updatedAt'])
+          );
+        allow delete: if isValidId(userId) && isValidId(jobId) && isVerifiedOwner(userId) && parentUserExists(userId);
+      }
+
+      match /teamMembers/{memberId} {
+        allow get: if isValidId(userId) && isValidId(memberId) && isVerifiedOwner(userId) && parentUserExists(userId);
+        allow list: if isValidId(userId) && isVerifiedOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(memberId)
+          && isVerifiedOwner(userId)
+          && isValidTeamMember(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isValidId(userId) && isValidId(memberId)
+          && isVerifiedOwner(userId)
+          && isValidTeamMember(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId)
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'status', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['role', 'status', 'updatedAt'])
+          );
+        allow delete: if isValidId(userId) && isValidId(memberId) && isVerifiedOwner(userId) && parentUserExists(userId);
       }
     }
   }

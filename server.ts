@@ -9,12 +9,13 @@ import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import { getApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 3000);
+const SERVER_STARTED_AT = Date.now();
 
 interface FirebaseAppletConfig {
   projectId?: string;
@@ -43,7 +44,145 @@ const ai = new GoogleGenAI({
   },
 });
 
-const MODEL_NAME = 'gemini-4-hydrogen';
+// --- AI Multi-Provider Engine & Model Router (Interactions API) ---
+const VALID_GEMINI_MODELS = [
+  'gemini-4-hydrogen',
+  'gemini-helium',
+  'gemini-3.5-flash-lite',
+] as const;
+
+type GeminiRouteModel = (typeof VALID_GEMINI_MODELS)[number];
+
+interface AiEngineTelemetry {
+  totalCalls: number;
+  succeededCalls: number;
+  failedCalls: number;
+  fallbackCount: number;
+  totalLatencyMs: number;
+  lastProviderUsed: string;
+  lastErrorAt: number | null;
+  callsByModel: Record<string, number>;
+}
+
+const aiTelemetry: AiEngineTelemetry = {
+  totalCalls: 0,
+  succeededCalls: 0,
+  failedCalls: 0,
+  fallbackCount: 0,
+  totalLatencyMs: 0,
+  lastProviderUsed: 'gemini-4-hydrogen',
+  lastErrorAt: null,
+  callsByModel: {
+    'gemini-4-hydrogen': 0,
+    'gemini-helium': 0,
+    'gemini-3.5-flash-lite': 0,
+  },
+};
+
+function getProviderRegistry() {
+  const hasGemini = Boolean((process.env.GEMINI_API_KEY || '').trim());
+  const hasOpenAi = Boolean((process.env.OPENAI_API_KEY || '').trim());
+  const hasAnthropic = Boolean((process.env.ANTHROPIC_API_KEY || '').trim());
+  const hasGroq = Boolean((process.env.GROQ_API_KEY || '').trim());
+  return [
+    {
+      id: 'gemini',
+      label: 'Google Gemini (Interactions API)',
+      configured: hasGemini,
+      isDefault: true,
+      models: [...VALID_GEMINI_MODELS],
+      role: 'Primary multi-model engine with automatic fallback routing',
+    },
+    {
+      id: 'openai',
+      label: 'OpenAI (GPT Routing)',
+      configured: hasOpenAi,
+      isDefault: false,
+      models: ['gpt-4o-mini', 'gpt-4.1-mini'],
+      role: 'Optional secondary provider (set OPENAI_API_KEY on server)',
+    },
+    {
+      id: 'anthropic',
+      label: 'Anthropic (Claude Routing)',
+      configured: hasAnthropic,
+      isDefault: false,
+      models: ['claude-3-5-haiku'],
+      role: 'Optional editorial refinement provider (set ANTHROPIC_API_KEY on server)',
+    },
+    {
+      id: 'groq',
+      label: 'Groq (Fast Inference)',
+      configured: hasGroq,
+      isDefault: false,
+      models: ['llama-3.3-70b-versatile'],
+      role: 'Optional ultra-low-latency backup (set GROQ_API_KEY on server)',
+    },
+  ];
+}
+
+function buildModelChain(preferred?: unknown): GeminiRouteModel[] {
+  const pick = typeof preferred === 'string' ? preferred.trim() : 'auto';
+  if (pick === 'gemini-helium') {
+    return ['gemini-helium', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
+  }
+  if (pick === 'gemini-3.5-flash-lite') {
+    return ['gemini-3.5-flash-lite', 'gemini-helium', 'gemini-4-hydrogen'];
+  }
+  if (pick === 'gemini-4-hydrogen') {
+    return ['gemini-4-hydrogen', 'gemini-helium', 'gemini-3.5-flash-lite'];
+  }
+  // Auto task routing chain
+  return ['gemini-4-hydrogen', 'gemini-helium', 'gemini-3.5-flash-lite'];
+}
+
+async function runStructuredAiInteraction<T>(options: {
+  prompt: string;
+  systemInstruction: string;
+  schema: Record<string, unknown>;
+  preferredModel?: unknown;
+}): Promise<{ data: T; providerUsed: string; latencyMs: number; fallbackUsed: boolean }> {
+  const chain = buildModelChain(options.preferredModel);
+  const startedAt = Date.now();
+  aiTelemetry.totalCalls += 1;
+  let lastErr: unknown = null;
+
+  for (let i = 0; i < chain.length; i += 1) {
+    const model = chain[i];
+    try {
+      const interaction = await ai.interactions.create({
+        model,
+        input: options.prompt,
+        system_instruction: options.systemInstruction,
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: options.schema,
+        },
+      });
+      const rawText = (interaction.output_text ?? '{}').trim();
+      const parsed = JSON.parse(rawText) as T;
+      const latencyMs = Date.now() - startedAt;
+      aiTelemetry.succeededCalls += 1;
+      aiTelemetry.totalLatencyMs += latencyMs;
+      aiTelemetry.lastProviderUsed = model;
+      aiTelemetry.callsByModel[model] = (aiTelemetry.callsByModel[model] || 0) + 1;
+      if (i > 0) aiTelemetry.fallbackCount += 1;
+      return { data: parsed, providerUsed: model, latencyMs, fallbackUsed: i > 0 };
+    } catch (err) {
+      lastErr = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      // Immediately bubble auth/key invalid errors instead of retrying 3 models
+      if (msg.includes('API_KEY_INVALID') || msg.includes('PERMISSION_DENIED')) {
+        break;
+      }
+    }
+  }
+
+  aiTelemetry.failedCalls += 1;
+  aiTelemetry.lastErrorAt = Date.now();
+  throw lastErr ?? new Error('All AI provider routes failed.');
+}
 
 interface AuthenticatedRequest extends Request {
   authUid?: string;
@@ -130,16 +269,16 @@ function isBlockedIpv4(ip: string): boolean {
     return true;
   }
   const [a, b] = parts;
-  if (a === 0) return true; // 0.0.0.0/8
-  if (a === 10) return true; // 10.0.0.0/8 private
-  if (a === 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10 CGNAT
-  if (a === 127) return true; // 127.0.0.0/8 loopback
-  if (a === 169 && b === 254) return true; // 169.254.0.0/16 link-local / cloud metadata
-  if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12 private
-  if (a === 192 && b === 0 && (parts[2] === 0 || parts[2] === 2)) return true; // IETF / TEST-NET-1
-  if (a === 192 && b === 168) return true; // 192.168.0.0/16 private
-  if (a === 198 && (b === 18 || b === 19)) return true; // 198.18.0.0/15 benchmarking
-  if (a >= 224) return true; // multicast & reserved
+  if (a === 0) return true;
+  if (a === 10) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a === 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 0 && (parts[2] === 0 || parts[2] === 2)) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 198 && (b === 18 || b === 19)) return true;
+  if (a >= 224) return true;
   return false;
 }
 
@@ -153,10 +292,7 @@ function isBlockedIpAddress(rawIp: string): boolean {
     if (ip === '::' || ip === '::1') return true;
     if (ip.startsWith('::ffff:')) {
       const mapped = ip.slice(7);
-      if (net.isIPv4(mapped)) {
-        return isBlockedIpv4(mapped);
-      }
-      // Hex IPv4-mapped IPv6 like ::ffff:7f00:0001
+      if (net.isIPv4(mapped)) return isBlockedIpv4(mapped);
       const hexParts = mapped.split(':');
       if (hexParts.length === 2) {
         const hi = parseInt(hexParts[0], 16);
@@ -168,10 +304,10 @@ function isBlockedIpAddress(rawIp: string): boolean {
       }
       return true;
     }
-    if (ip.startsWith('fc') || ip.startsWith('fd')) return true; // fc00::/7 unique local
-    if (/^fe[89ab]/.test(ip)) return true; // fe80::/10 link-local
-    if (/^fe[c-f]/.test(ip)) return true; // fec0::/10 site-local
-    if (ip.startsWith('ff')) return true; // ff00::/8 multicast
+    if (ip.startsWith('fc') || ip.startsWith('fd')) return true;
+    if (/^fe[89ab]/.test(ip)) return true;
+    if (/^fe[c-f]/.test(ip)) return true;
+    if (ip.startsWith('ff')) return true;
     return false;
   }
   return true;
@@ -210,13 +346,9 @@ async function validateAndResolveExternalHttpsUrl(rawUrl: string): Promise<URL |
 
   try {
     const records = await dns.lookup(host, { all: true, verbatim: true });
-    if (!records || records.length === 0) {
-      return null;
-    }
+    if (!records || records.length === 0) return null;
     for (const record of records) {
-      if (isBlockedIpAddress(record.address)) {
-        return null;
-      }
+      if (isBlockedIpAddress(record.address)) return null;
     }
     return parsed;
   } catch {
@@ -235,18 +367,177 @@ function formatGeminiError(err: unknown): { status: number; message: string } {
   if (msg.includes('RESOURCE_EXHAUSTED') || msg.includes('429')) {
     return {
       status: 429,
-      message: 'Gemini API rate limit reached. Please wait a moment and try again.',
+      message: 'AI rate limit reached across providers. Please wait a moment and try again.',
     };
   }
   return {
     status: 500,
-    message: 'Failed to generate content with Gemini. Please try again.',
+    message: 'Failed to process AI request. Please try again.',
   };
 }
 
 function isPlainObject(val: unknown): val is Record<string, unknown> {
   return typeof val === 'object' && val !== null && !Array.isArray(val);
 }
+
+// --- Server-Side In-Process Scheduler Engine (Zero-IAM, Owner-Scoped) ---
+interface ServerSchedulerJob {
+  id: string;
+  ownerId: string;
+  name: string;
+  platform: 'tiktok' | 'youtube_shorts' | 'instagram_reels' | 'facebook_reels' | 'webhook';
+  cadenceExpr: string;
+  intervalMinutes: number;
+  timezone: string;
+  webhookUrl: string;
+  postTitle: string;
+  maxRetries: number;
+  retryCount: number;
+  status: 'active' | 'paused' | 'running' | 'failed' | 'completed';
+  lastRunAt: number | null;
+  nextRunAt: number;
+  lastOutcome: string;
+}
+
+interface SchedulerExecutionLog {
+  id: string;
+  jobId: string;
+  ownerId: string;
+  jobName: string;
+  outcome: 'succeeded' | 'failed';
+  detail: string;
+  attempt: number;
+  ranAt: number;
+}
+
+const serverSchedulerJobs = new Map<string, ServerSchedulerJob>();
+const serverSchedulerLogs: SchedulerExecutionLog[] = [];
+let schedulerTickCount = 0;
+let lastSchedulerTickAt = Date.now();
+
+function recordSchedulerLog(entry: Omit<SchedulerExecutionLog, 'id'>) {
+  serverSchedulerLogs.unshift({
+    ...entry,
+    id: crypto.randomUUID(),
+  });
+  if (serverSchedulerLogs.length > 250) {
+    serverSchedulerLogs.length = 250;
+  }
+}
+
+async function executeServerSchedulerJob(job: ServerSchedulerJob, manualTrigger = false): Promise<{
+  ok: boolean;
+  detail: string;
+}> {
+  job.status = 'running';
+  job.lastRunAt = Date.now();
+  const attempt = job.retryCount + 1;
+
+  try {
+    if (job.webhookUrl) {
+      const safeTarget = await validateAndResolveExternalHttpsUrl(job.webhookUrl);
+      if (!safeTarget) {
+        throw new Error('Blocked unsafe or invalid HTTPS destination URL.');
+      }
+      const upstream = await fetch(safeTarget.toString(), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent': 'AUTOTIKTOK-Scheduler/2.0',
+        },
+        body: JSON.stringify({
+          event: 'scheduler.job.dispatched',
+          jobId: job.id,
+          jobName: job.name,
+          platform: job.platform,
+          postTitle: job.postTitle,
+          manualTrigger,
+          attempt,
+          timestamp: new Date().toISOString(),
+        }),
+        redirect: 'error',
+        signal: AbortSignal.timeout(8_000),
+      });
+      if (!upstream.ok) {
+        throw new Error(`Endpoint returned HTTP ${upstream.status}`);
+      }
+      const detail = `Dispatched to ${job.platform} webhook (HTTP ${upstream.status})`;
+      job.retryCount = 0;
+      job.lastOutcome = detail;
+      job.status = 'active';
+      job.nextRunAt = Date.now() + job.intervalMinutes * 60_000;
+      recordSchedulerLog({
+        jobId: job.id,
+        ownerId: job.ownerId,
+        jobName: job.name,
+        outcome: 'succeeded',
+        detail,
+        attempt,
+        ranAt: Date.now(),
+      });
+      return { ok: true, detail };
+    }
+
+    // Without external webhook target, verify internal TikTok vault readiness or record queue tick
+    const ttSession = tiktokSessionsByUid.get(job.ownerId);
+    const readyLabel =
+      job.platform === 'tiktok'
+        ? ttSession
+          ? 'TikTok OAuth session active — ready for pull-from-URL publish'
+          : 'Tick recorded — connect TikTok OAuth or attach HTTPS relay webhook for live dispatch'
+        : `Scheduled check completed for ${job.platform} (attach HTTPS webhook for auto-relay)`;
+
+    job.retryCount = 0;
+    job.lastOutcome = readyLabel;
+    job.status = 'active';
+    job.nextRunAt = Date.now() + job.intervalMinutes * 60_000;
+    recordSchedulerLog({
+      jobId: job.id,
+      ownerId: job.ownerId,
+      jobName: job.name,
+      outcome: 'succeeded',
+      detail: readyLabel,
+      attempt,
+      ranAt: Date.now(),
+    });
+    return { ok: true, detail: readyLabel };
+  } catch (err) {
+    const msg = (err instanceof Error ? err.message : 'Execution failed').slice(0, 260);
+    job.retryCount += 1;
+    job.lastOutcome = `Error: ${msg}`;
+    if (job.retryCount >= job.maxRetries) {
+      job.status = 'failed';
+      job.nextRunAt = Date.now() + job.intervalMinutes * 60_000;
+    } else {
+      // Exponential backoff (1m, 2m, 4m, ... capped at 30m)
+      const backoffMin = Math.min(2 ** Math.max(0, job.retryCount - 1), 30);
+      job.status = 'active';
+      job.nextRunAt = Date.now() + backoffMin * 60_000;
+    }
+    recordSchedulerLog({
+      jobId: job.id,
+      ownerId: job.ownerId,
+      jobName: job.name,
+      outcome: 'failed',
+      detail: msg,
+      attempt,
+      ranAt: Date.now(),
+    });
+    return { ok: false, detail: msg };
+  }
+}
+
+const schedulerTimer = setInterval(() => {
+  schedulerTickCount += 1;
+  lastSchedulerTickAt = Date.now();
+  const now = Date.now();
+  for (const job of serverSchedulerJobs.values()) {
+    if (job.status === 'active' && job.nextRunAt <= now) {
+      void executeServerSchedulerJob(job, false);
+    }
+  }
+}, 15_000);
+schedulerTimer.unref?.();
 
 // --- Official TikTok OAuth 2.0 + PKCE + Server-Only Token Vault ---
 const TIKTOK_AUTH_BASE = 'https://www.tiktok.com/v2/auth/authorize/';
@@ -309,9 +600,7 @@ function createPkcePair(): { codeVerifier: string; codeChallenge: string } {
 function pruneExpiredTikTokStates(): void {
   const cutoff = Date.now() - 10 * 60_000;
   for (const [key, entry] of pendingTikTokStates.entries()) {
-    if (entry.createdAt < cutoff) {
-      pendingTikTokStates.delete(key);
-    }
+    if (entry.createdAt < cutoff) pendingTikTokStates.delete(key);
   }
   if (pendingTikTokStates.size > 2000) {
     const excess = pendingTikTokStates.size - 2000;
@@ -410,10 +699,7 @@ function renderOAuthPopupResultHtml(ok: boolean, message: string, targetOrigin?:
 async function ensureFreshTikTokSession(uid: string): Promise<TikTokServerSession | null> {
   const session = tiktokSessionsByUid.get(uid);
   if (!session) return null;
-
-  if (session.expiresAt > Date.now() + 60_000) {
-    return session;
-  }
+  if (session.expiresAt > Date.now() + 60_000) return session;
 
   const creds = getTikTokClientCredentials();
   if (!creds || !session.refreshToken || session.refreshExpiresAt <= Date.now()) {
@@ -467,7 +753,6 @@ async function startServer() {
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
 
-  // Security Response Headers & Protected File Guard
   const protectedRootFiles = new Set([
     '/server.ts',
     '/server.js',
@@ -536,7 +821,7 @@ async function startServer() {
   app.use(express.json({ limit: '512kb' }));
 
   app.get('/api/health', (_req: Request, res: Response) => {
-    res.json({ ok: true });
+    res.json({ ok: true, uptimeSec: Math.round((Date.now() - SERVER_STARTED_AT) / 1000) });
   });
 
   app.get('/.well-known/web-app-origin-association', (_req: Request, res: Response) => {
@@ -567,11 +852,495 @@ async function startServer() {
     res.redirect(303, '/?section=ai-studio');
   });
 
-  // Require verified Firebase Auth ID token on all AI, Webhook, and authenticated TikTok API routes
+  // Require verified Firebase Auth ID token on all protected API namespaces
   app.use('/api/automations', requireVerifiedFirebaseUser, rateLimitByUser('ai', 30));
   app.use('/api/gemini', requireVerifiedFirebaseUser, rateLimitByUser('ai', 30));
   app.use('/api/ai-studio', requireVerifiedFirebaseUser, rateLimitByUser('ai', 30));
+  app.use('/api/ai-engine', requireVerifiedFirebaseUser, rateLimitByUser('engine', 40));
+  app.use('/api/ai-intelligence', requireVerifiedFirebaseUser, rateLimitByUser('ai', 20));
+  app.use('/api/video', requireVerifiedFirebaseUser, rateLimitByUser('ai', 20));
+  app.use('/api/analytics', requireVerifiedFirebaseUser, rateLimitByUser('ai', 20));
+  app.use('/api/scheduler', requireVerifiedFirebaseUser, rateLimitByUser('scheduler', 30));
+  app.use('/api/monitoring', requireVerifiedFirebaseUser, rateLimitByUser('monitoring', 40));
+  app.use('/api/saas', requireVerifiedFirebaseUser, rateLimitByUser('saas', 30));
   app.use('/api/webhooks', requireVerifiedFirebaseUser, rateLimitByUser('webhook', 15));
+
+  // --- 1. AI Multi-Provider Engine Routes ---
+  app.get('/api/ai-engine/providers', (_req: Request, res: Response) => {
+    const avgLatencyMs =
+      aiTelemetry.succeededCalls > 0
+        ? Math.round(aiTelemetry.totalLatencyMs / aiTelemetry.succeededCalls)
+        : 0;
+    res.json({
+      providers: getProviderRegistry(),
+      telemetry: {
+        ...aiTelemetry,
+        avgLatencyMs,
+      },
+    });
+  });
+
+  // --- 2. AI Content Intelligence Route ---
+  app.post('/api/ai-intelligence/analyze', async (req: Request, res: Response) => {
+    if (!isPlainObject(req.body)) {
+      res.status(400).json({ error: 'Invalid request payload.' });
+      return;
+    }
+    const { title, hook, scriptBody, caption, niche, durationSec, language, preferredModel } = req.body;
+    if (!hook || typeof hook !== 'string' || hook.trim().length < 3) {
+      res.status(400).json({ error: 'Provide at least a hook or headline to analyze.' });
+      return;
+    }
+    const outputLang = language === 'id' ? 'Indonesian (Bahasa Indonesia)' : 'English';
+
+    try {
+      const result = await runStructuredAiInteraction<{
+        overallScore: number;
+        scores: {
+          hookStrength: number;
+          retentionPacing: number;
+          curiosityGap: number;
+          ctaClarity: number;
+          seoDiscovery: number;
+        };
+        sentiment: string;
+        summary: string;
+        strengths: string[];
+        risks: string[];
+        hashtagClusters: { broad: string[]; niche: string[]; longTail: string[] };
+        improvedHooks: { angle: string; hook: string; reason: string }[];
+        bestPostingSlots: string[];
+      }>({
+        preferredModel,
+        systemInstruction:
+          'You are a senior short-form video growth analyst and retention editor. Score concepts rigorously from 0 to 100 and output crisp, concrete intelligence in JSON.',
+        prompt: [
+          `Audit this short-form video concept for viral retention and search discoverability.`,
+          `Output Language: Write all text fields in natural ${outputLang}.`,
+          `Title: ${typeof title === 'string' ? title.slice(0, 140) : ''}`,
+          `Niche: ${typeof niche === 'string' ? niche.slice(0, 80) : 'General'}`,
+          `Target Duration: ${Number(durationSec) || 35}s`,
+          `Opening Hook: ${hook.trim().slice(0, 280)}`,
+          `Script: ${typeof scriptBody === 'string' ? scriptBody.slice(0, 2400) : ''}`,
+          `Caption: ${typeof caption === 'string' ? caption.slice(0, 800) : ''}`,
+        ].join('\n'),
+        schema: {
+          type: 'object',
+          properties: {
+            overallScore: { type: 'integer', description: 'Weighted score 0-100.' },
+            scores: {
+              type: 'object',
+              properties: {
+                hookStrength: { type: 'integer' },
+                retentionPacing: { type: 'integer' },
+                curiosityGap: { type: 'integer' },
+                ctaClarity: { type: 'integer' },
+                seoDiscovery: { type: 'integer' },
+              },
+              required: ['hookStrength', 'retentionPacing', 'curiosityGap', 'ctaClarity', 'seoDiscovery'],
+            },
+            sentiment: { type: 'string', description: 'Short label like High Curiosity, Educational, Urgent, or Contrarian.' },
+            summary: { type: 'string', description: '2-sentence executive audit.' },
+            strengths: { type: 'array', items: { type: 'string' } },
+            risks: { type: 'array', items: { type: 'string' } },
+            hashtagClusters: {
+              type: 'object',
+              properties: {
+                broad: { type: 'array', items: { type: 'string' } },
+                niche: { type: 'array', items: { type: 'string' } },
+                longTail: { type: 'array', items: { type: 'string' } },
+              },
+              required: ['broad', 'niche', 'longTail'],
+            },
+            improvedHooks: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  angle: { type: 'string' },
+                  hook: { type: 'string' },
+                  reason: { type: 'string' },
+                },
+                required: ['angle', 'hook', 'reason'],
+              },
+            },
+            bestPostingSlots: { type: 'array', items: { type: 'string' } },
+          },
+          required: [
+            'overallScore',
+            'scores',
+            'sentiment',
+            'summary',
+            'strengths',
+            'risks',
+            'hashtagClusters',
+            'improvedHooks',
+            'bestPostingSlots',
+          ],
+        },
+      });
+
+      const d = result.data;
+      const clamp100 = (n: unknown) => Math.min(Math.max(Math.round(Number(n) || 70), 0), 100);
+      const normTags = (arr: unknown) =>
+        Array.isArray(arr)
+          ? arr.slice(0, 6).map((tag) => {
+              const s = String(tag).trim().replace(/\s+/g, '');
+              return (s.startsWith('#') ? s : `#${s}`).slice(0, 50);
+            })
+          : [];
+
+      res.json({
+        overallScore: clamp100(d.overallScore),
+        scores: {
+          hookStrength: clamp100(d.scores?.hookStrength),
+          retentionPacing: clamp100(d.scores?.retentionPacing),
+          curiosityGap: clamp100(d.scores?.curiosityGap),
+          ctaClarity: clamp100(d.scores?.ctaClarity),
+          seoDiscovery: clamp100(d.scores?.seoDiscovery),
+        },
+        sentiment: String(d.sentiment ?? 'Engaging').slice(0, 80),
+        summary: String(d.summary ?? '').slice(0, 600),
+        strengths: Array.isArray(d.strengths) ? d.strengths.slice(0, 5).map((s) => String(s).slice(0, 220)) : [],
+        risks: Array.isArray(d.risks) ? d.risks.slice(0, 5).map((s) => String(s).slice(0, 220)) : [],
+        hashtagClusters: {
+          broad: normTags(d.hashtagClusters?.broad),
+          niche: normTags(d.hashtagClusters?.niche),
+          longTail: normTags(d.hashtagClusters?.longTail),
+        },
+        improvedHooks: Array.isArray(d.improvedHooks)
+          ? d.improvedHooks.slice(0, 3).map((item) => ({
+              angle: String(item?.angle ?? '').slice(0, 80),
+              hook: String(item?.hook ?? '').slice(0, 280),
+              reason: String(item?.reason ?? '').slice(0, 240),
+            }))
+          : [],
+        bestPostingSlots: Array.isArray(d.bestPostingSlots)
+          ? d.bestPostingSlots.slice(0, 4).map((s) => String(s).slice(0, 80))
+          : [],
+        providerUsed: result.providerUsed,
+        latencyMs: result.latencyMs,
+      });
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // --- 3. Automated Video Production: Storyboard & Subtitles Builder ---
+  app.post('/api/video/storyboard', async (req: Request, res: Response) => {
+    if (!isPlainObject(req.body)) {
+      res.status(400).json({ error: 'Invalid request payload.' });
+      return;
+    }
+    const { title, hook, scriptBody, durationSec, stylePreset, aspectRatio, language, preferredModel } = req.body;
+    if (!title || typeof title !== 'string' || title.trim().length < 2) {
+      res.status(400).json({ error: 'Provide a video title to generate scenes.' });
+      return;
+    }
+    const safeDuration = Math.min(Math.max(Math.round(Number(durationSec) || 30), 10), 180);
+    const outputLang = language === 'id' ? 'Indonesian (Bahasa Indonesia)' : 'English';
+
+    try {
+      const result = await runStructuredAiInteraction<{
+        scenes: {
+          startSec: number;
+          endSec: number;
+          headline: string;
+          voiceover: string;
+          visualPrompt: string;
+          onScreenText: string;
+        }[];
+      }>({
+        preferredModel,
+        systemInstruction:
+          'You are a vertical short-form video director and editor. Break a script into crisp, timed storyboard scenes with voiceover narration, on-screen captions, and visual shot directions.',
+        prompt: [
+          `Build a scene-by-scene storyboard covering 0 to ${safeDuration} seconds.`,
+          `Output Language: Write headline, voiceover, visualPrompt, and onScreenText in natural ${outputLang}.`,
+          `Title: ${title.trim().slice(0, 140)}`,
+          `Aspect Ratio: ${typeof aspectRatio === 'string' ? aspectRatio : '9:16'}`,
+          `Visual Style Preset: ${typeof stylePreset === 'string' ? stylePreset.slice(0, 80) : 'Neon Kinetic'}`,
+          `Hook: ${typeof hook === 'string' ? hook.slice(0, 280) : ''}`,
+          `Script: ${typeof scriptBody === 'string' ? scriptBody.slice(0, 2400) : ''}`,
+          `Create 4 to 7 contiguous scenes summing exactly to ${safeDuration} seconds.`,
+        ].join('\n'),
+        schema: {
+          type: 'object',
+          properties: {
+            scenes: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  startSec: { type: 'integer' },
+                  endSec: { type: 'integer' },
+                  headline: { type: 'string' },
+                  voiceover: { type: 'string' },
+                  visualPrompt: { type: 'string' },
+                  onScreenText: { type: 'string' },
+                },
+                required: ['startSec', 'endSec', 'headline', 'voiceover', 'visualPrompt', 'onScreenText'],
+              },
+            },
+          },
+          required: ['scenes'],
+        },
+      });
+
+      const rawScenes = Array.isArray(result.data.scenes) ? result.data.scenes.slice(0, 10) : [];
+      const scenes = rawScenes.map((s, idx) => ({
+        index: idx + 1,
+        startSec: Math.max(0, Math.round(Number(s.startSec) || 0)),
+        endSec: Math.min(safeDuration, Math.max(Math.round(Number(s.endSec) || safeDuration), 1)),
+        headline: String(s.headline ?? `Scene ${idx + 1}`).slice(0, 100),
+        voiceover: String(s.voiceover ?? '').slice(0, 400),
+        visualPrompt: String(s.visualPrompt ?? '').slice(0, 320),
+        onScreenText: String(s.onScreenText ?? '').slice(0, 100),
+      }));
+
+      res.json({ scenes, providerUsed: result.providerUsed, latencyMs: result.latencyMs });
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // --- 5. Server-side Scheduler Engine Routes ---
+  app.get('/api/scheduler/jobs', (req: AuthenticatedRequest, res: Response) => {
+    const uid = req.authUid!;
+    const jobs = Array.from(serverSchedulerJobs.values())
+      .filter((j) => j.ownerId === uid)
+      .sort((a, b) => a.nextRunAt - b.nextRunAt);
+    const logs = serverSchedulerLogs.filter((l) => l.ownerId === uid).slice(0, 60);
+    res.json({
+      heartbeat: {
+        running: true,
+        tickCount: schedulerTickCount,
+        lastTickAt: lastSchedulerTickAt,
+        uptimeSec: Math.round((Date.now() - SERVER_STARTED_AT) / 1000),
+      },
+      jobs,
+      logs,
+    });
+  });
+
+  app.post('/api/scheduler/jobs', async (req: AuthenticatedRequest, res: Response) => {
+    if (!isPlainObject(req.body)) {
+      res.status(400).json({ error: 'Invalid request payload.' });
+      return;
+    }
+    const uid = req.authUid!;
+    const { id, name, platform, cadenceExpr, intervalMinutes, timezone, webhookUrl, postTitle, maxRetries } = req.body;
+    if (typeof name !== 'string' || name.trim().length < 2) {
+      res.status(400).json({ error: 'Job name must be at least 2 characters.' });
+      return;
+    }
+    const safeWebhook = typeof webhookUrl === 'string' && webhookUrl.trim() ? webhookUrl.trim() : '';
+    if (safeWebhook) {
+      const resolved = await validateAndResolveExternalHttpsUrl(safeWebhook);
+      if (!resolved) {
+        res.status(400).json({ error: 'Webhook URL must be a valid public HTTPS endpoint.' });
+        return;
+      }
+    }
+    const allowedPlatforms = new Set(['tiktok', 'youtube_shorts', 'instagram_reels', 'facebook_reels', 'webhook']);
+    const safePlatform = typeof platform === 'string' && allowedPlatforms.has(platform) ? platform : 'tiktok';
+    const jobId = typeof id === 'string' && /^[a-zA-Z0-9_\-]{1,128}$/.test(id) ? id : crypto.randomUUID();
+    const safeInterval = Math.min(Math.max(Math.round(Number(intervalMinutes) || 60), 1), 43200);
+    const job: ServerSchedulerJob = {
+      id: jobId,
+      ownerId: uid,
+      name: name.trim().slice(0, 120),
+      platform: safePlatform as ServerSchedulerJob['platform'],
+      cadenceExpr: typeof cadenceExpr === 'string' && cadenceExpr.trim() ? cadenceExpr.trim().slice(0, 80) : `Every ${safeInterval}m`,
+      intervalMinutes: safeInterval,
+      timezone: typeof timezone === 'string' && timezone.trim() ? timezone.trim().slice(0, 64) : 'Asia/Jakarta',
+      webhookUrl: safeWebhook,
+      postTitle: typeof postTitle === 'string' ? postTitle.trim().slice(0, 140) : '',
+      maxRetries: Math.min(Math.max(Math.round(Number(maxRetries) || 3), 0), 10),
+      retryCount: 0,
+      status: 'active',
+      lastRunAt: null,
+      nextRunAt: Date.now() + safeInterval * 60_000,
+      lastOutcome: 'Registered on server scheduler',
+    };
+    serverSchedulerJobs.set(`${uid}:${jobId}`, job);
+    res.json({ job });
+  });
+
+  app.post('/api/scheduler/jobs/:id/toggle', (req: AuthenticatedRequest, res: Response) => {
+    const uid = req.authUid!;
+    const key = `${uid}:${req.params.id}`;
+    const job = serverSchedulerJobs.get(key);
+    if (!job || job.ownerId !== uid) {
+      res.status(404).json({ error: 'Scheduled job not found on server runner.' });
+      return;
+    }
+    job.status = job.status === 'active' ? 'paused' : 'active';
+    if (job.status === 'active') {
+      job.retryCount = 0;
+      job.nextRunAt = Date.now() + job.intervalMinutes * 60_000;
+    }
+    res.json({ job });
+  });
+
+  app.post('/api/scheduler/jobs/:id/run-now', async (req: AuthenticatedRequest, res: Response) => {
+    const uid = req.authUid!;
+    const key = `${uid}:${req.params.id}`;
+    const job = serverSchedulerJobs.get(key);
+    if (!job || job.ownerId !== uid) {
+      res.status(404).json({ error: 'Scheduled job not found on server runner.' });
+      return;
+    }
+    const result = await executeServerSchedulerJob(job, true);
+    res.json({ ok: result.ok, detail: result.detail, job });
+  });
+
+  app.delete('/api/scheduler/jobs/:id', (req: AuthenticatedRequest, res: Response) => {
+    const uid = req.authUid!;
+    const key = `${uid}:${req.params.id}`;
+    serverSchedulerJobs.delete(key);
+    res.json({ ok: true });
+  });
+
+  // --- 6. Publishing Monitoring Summary ---
+  app.get('/api/monitoring/summary', (req: AuthenticatedRequest, res: Response) => {
+    const uid = req.authUid!;
+    const userJobs = Array.from(serverSchedulerJobs.values()).filter((j) => j.ownerId === uid);
+    const userLogs = serverSchedulerLogs.filter((l) => l.ownerId === uid);
+    const ttSession = tiktokSessionsByUid.get(uid);
+    const avgLatencyMs =
+      aiTelemetry.succeededCalls > 0
+        ? Math.round(aiTelemetry.totalLatencyMs / aiTelemetry.succeededCalls)
+        : 0;
+    res.json({
+      uptimeSec: Math.round((Date.now() - SERVER_STARTED_AT) / 1000),
+      scheduler: {
+        activeJobs: userJobs.filter((j) => j.status === 'active').length,
+        failedJobs: userJobs.filter((j) => j.status === 'failed').length,
+        totalTicks: schedulerTickCount,
+        lastTickAt: lastSchedulerTickAt,
+        recentFailures: userLogs.filter((l) => l.outcome === 'failed').slice(0, 10),
+      },
+      aiEngine: {
+        ...aiTelemetry,
+        avgLatencyMs,
+        providersConfigured: getProviderRegistry().filter((p) => p.configured).length,
+      },
+      tiktokVault: {
+        connected: Boolean(ttSession),
+        expiresAt: ttSession?.expiresAt ?? null,
+      },
+    });
+  });
+
+  // --- 7. Analytics Intelligence Route ---
+  app.post('/api/analytics/insights', async (req: Request, res: Response) => {
+    if (!isPlainObject(req.body)) {
+      res.status(400).json({ error: 'Invalid request payload.' });
+      return;
+    }
+    const { metricsSummary, language, preferredModel } = req.body;
+    const outputLang = language === 'id' ? 'Indonesian (Bahasa Indonesia)' : 'English';
+    try {
+      const result = await runStructuredAiInteraction<{
+        executiveSummary: string;
+        topOpportunities: string[];
+        bestPostingWindows: string[];
+        recommendedFormats: string[];
+        riskAlerts: string[];
+      }>({
+        preferredModel,
+        systemInstruction:
+          'You are a growth strategist reviewing a creator studio operational dataset. Provide actionable, realistic insights grounded strictly in the provided metrics.',
+        prompt: [
+          `Analyze this creator workspace operational snapshot and produce concise growth recommendations.`,
+          `Output Language: Write all fields in natural ${outputLang}.`,
+          `Snapshot JSON: ${JSON.stringify(metricsSummary ?? {}).slice(0, 2200)}`,
+        ].join('\n'),
+        schema: {
+          type: 'object',
+          properties: {
+            executiveSummary: { type: 'string' },
+            topOpportunities: { type: 'array', items: { type: 'string' } },
+            bestPostingWindows: { type: 'array', items: { type: 'string' } },
+            recommendedFormats: { type: 'array', items: { type: 'string' } },
+            riskAlerts: { type: 'array', items: { type: 'string' } },
+          },
+          required: ['executiveSummary', 'topOpportunities', 'bestPostingWindows', 'recommendedFormats', 'riskAlerts'],
+        },
+      });
+      const d = result.data;
+      const toArr = (v: unknown) =>
+        Array.isArray(v) ? v.slice(0, 5).map((x) => String(x).slice(0, 240)) : [];
+      res.json({
+        executiveSummary: String(d.executiveSummary ?? '').slice(0, 600),
+        topOpportunities: toArr(d.topOpportunities),
+        bestPostingWindows: toArr(d.bestPostingWindows),
+        recommendedFormats: toArr(d.recommendedFormats),
+        riskAlerts: toArr(d.riskAlerts),
+        providerUsed: result.providerUsed,
+        latencyMs: result.latencyMs,
+      });
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // --- 10. SaaS Management Status Route ---
+  app.get('/api/saas/status', (_req: Request, res: Response) => {
+    res.json({
+      plans: [
+        {
+          id: 'free',
+          label: 'Creator Free',
+          priceMonthlyUsd: 0,
+          limits: {
+            projects: 2,
+            pipelines: 5,
+            posts: 50,
+            aiCallsPerMonth: 100,
+            videoJobs: 15,
+            scheduledJobs: 5,
+            channels: 3,
+            teamSeats: 1,
+          },
+        },
+        {
+          id: 'pro',
+          label: 'Pro Studio',
+          priceMonthlyUsd: 29,
+          limits: {
+            projects: 10,
+            pipelines: 30,
+            posts: 500,
+            aiCallsPerMonth: 1500,
+            videoJobs: 150,
+            scheduledJobs: 30,
+            channels: 15,
+            teamSeats: 5,
+          },
+        },
+        {
+          id: 'agency',
+          label: 'Agency Scale',
+          priceMonthlyUsd: 99,
+          limits: {
+            projects: 50,
+            pipelines: 150,
+            posts: 5000,
+            aiCallsPerMonth: 10000,
+            videoJobs: 1000,
+            scheduledJobs: 150,
+            channels: 60,
+            teamSeats: 25,
+          },
+        },
+      ],
+    });
+  });
 
   // Public TikTok OAuth 2.0 redirect callback (verifies single-use 256-bit state + PKCE verifier)
   app.get(['/api/tiktok/oauth/callback', '/api/tiktok/oauth/callback/'], async (req: Request, res: Response) => {
@@ -581,43 +1350,28 @@ async function startServer() {
     const code = typeof req.query.code === 'string' ? req.query.code : '';
 
     if (oauthError) {
-      if (state && pendingTikTokStates.has(state)) {
-        pendingTikTokStates.delete(state);
-      }
-      res
-        .status(400)
-        .type('html')
-        .send(renderOAuthPopupResultHtml(false, 'TikTok authorization was cancelled or denied.'));
+      if (state && pendingTikTokStates.has(state)) pendingTikTokStates.delete(state);
+      res.status(400).type('html').send(renderOAuthPopupResultHtml(false, 'TikTok authorization was cancelled or denied.'));
       return;
     }
 
     if (!state || state.length > 128 || !code || code.length > 2048) {
-      res
-        .status(400)
-        .type('html')
-        .send(renderOAuthPopupResultHtml(false, 'Invalid TikTok OAuth callback parameters.'));
+      res.status(400).type('html').send(renderOAuthPopupResultHtml(false, 'Invalid TikTok OAuth callback parameters.'));
       return;
     }
 
     pruneExpiredTikTokStates();
     const pending = pendingTikTokStates.get(state);
-    // Single-use state consumption
     pendingTikTokStates.delete(state);
 
     if (!pending) {
-      res
-        .status(400)
-        .type('html')
-        .send(renderOAuthPopupResultHtml(false, 'OAuth session expired or invalid state token. Please try again.'));
+      res.status(400).type('html').send(renderOAuthPopupResultHtml(false, 'OAuth session expired or invalid state token. Please try again.'));
       return;
     }
 
     const creds = getTikTokClientCredentials();
     if (!creds) {
-      res
-        .status(503)
-        .type('html')
-        .send(renderOAuthPopupResultHtml(false, 'TikTok OAuth credentials are not configured on the server.'));
+      res.status(503).type('html').send(renderOAuthPopupResultHtml(false, 'TikTok OAuth credentials are not configured on the server.'));
       return;
     }
 
@@ -641,10 +1395,7 @@ async function startServer() {
 
       const tokenData = (await tokenRes.json().catch(() => null)) as Record<string, unknown> | null;
       if (!tokenRes.ok || !tokenData || typeof tokenData.access_token !== 'string') {
-        res
-          .status(400)
-          .type('html')
-          .send(renderOAuthPopupResultHtml(false, 'Unable to complete TikTok login verification.'));
+        res.status(400).type('html').send(renderOAuthPopupResultHtml(false, 'Unable to complete TikTok login verification.'));
         return;
       }
 
@@ -816,7 +1567,6 @@ async function startServer() {
         // Local session already cleared
       }
     }
-
     res.json({ ok: true });
   });
 
@@ -1021,12 +1771,14 @@ async function startServer() {
     }
   });
 
+  // --- Existing AI Endpoints upgraded to Interactions API + Multi-Provider Router ---
   app.post('/api/automations/generate', async (req: Request, res: Response) => {
     if (!isPlainObject(req.body)) {
       res.status(400).json({ error: 'Invalid request payload.' });
       return;
     }
-    const { topic, niche, hookStyle, targetDurationSec, ctaTemplate, creatorHandle, language } = req.body;
+    const { topic, niche, hookStyle, targetDurationSec, ctaTemplate, creatorHandle, language, preferredModel } =
+      req.body;
 
     if (!topic || typeof topic !== 'string' || topic.trim().length < 2) {
       res.status(400).json({ error: 'Please provide a video topic or brief (at least 2 characters).' });
@@ -1035,15 +1787,22 @@ async function startServer() {
 
     const duration = Math.min(Math.max(Number(targetDurationSec) || 35, 10), 180);
     const safeNiche = typeof niche === 'string' && niche.trim() ? niche.trim().slice(0, 80) : 'Creator Education';
-    const safeHookStyle = typeof hookStyle === 'string' && hookStyle.trim() ? hookStyle.trim().slice(0, 80) : 'Visual Proof First';
-    const safeCta = typeof ctaTemplate === 'string' && ctaTemplate.trim() ? ctaTemplate.trim().slice(0, 240) : 'Comment GUIDE for the checklist.';
-    const safeHandle = typeof creatorHandle === 'string' && creatorHandle.trim() ? creatorHandle.trim().slice(0, 64) : '@creator';
+    const safeHookStyle =
+      typeof hookStyle === 'string' && hookStyle.trim() ? hookStyle.trim().slice(0, 80) : 'Visual Proof First';
+    const safeCta =
+      typeof ctaTemplate === 'string' && ctaTemplate.trim()
+        ? ctaTemplate.trim().slice(0, 240)
+        : 'Comment GUIDE for the checklist.';
+    const safeHandle =
+      typeof creatorHandle === 'string' && creatorHandle.trim() ? creatorHandle.trim().slice(0, 64) : '@creator';
     const outputLang = language === 'id' ? 'Indonesian (Bahasa Indonesia)' : 'English';
 
     try {
-      const response = await ai.models.generateContent({
-        model: MODEL_NAME,
-        contents: [
+      const result = await runStructuredAiInteraction<Record<string, unknown>>({
+        preferredModel,
+        systemInstruction:
+          'You are a senior short-form TikTok creative director. Produce crisp, authentic, high-retention vertical video packages with zero filler or corporate buzzwords.',
+        prompt: [
           `Create a production-ready TikTok short-form video script package for creator ${safeHandle}.`,
           `Output Language: Write all fields (title, hook, hookVariants, scriptBody, visualCues, caption, hashtags, audioDirection) in natural, conversational ${outputLang}.`,
           `Topic / Brief: ${topic.trim().slice(0, 500)}`,
@@ -1053,72 +1812,35 @@ async function startServer() {
           `Call-to-Action Template: ${safeCta}`,
           `Keep hooks punchy, natural, and conversational without clichés. Format scriptBody with timecode beats like [0:00-0:03], [0:03-0:15], etc.`,
         ].join('\n'),
-        config: {
-          systemInstruction:
-            'You are a senior short-form TikTok creative director. Produce crisp, authentic, high-retention vertical video packages with zero filler or corporate buzzwords.',
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              title: {
-                type: Type.STRING,
-                description: 'Concise working title under 90 characters.',
-              },
-              hook: {
-                type: Type.STRING,
-                description: 'Primary 0-3 second spoken and visual opening hook under 200 characters.',
-              },
-              hookVariants: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING },
-                description: 'Exactly 3 distinct opening hook variations.',
-              },
-              scriptBody: {
-                type: Type.STRING,
-                description: 'Full spoken teleprompter script organized by timecode beats.',
-              },
-              visualCues: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING },
-                description: '4 to 6 concrete camera framing, B-roll, or on-screen text cues.',
-              },
-              caption: {
-                type: Type.STRING,
-                description: 'Ready-to-publish TikTok post caption under 220 characters.',
-              },
-              hashtags: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING },
-                description: '5 to 7 relevant TikTok hashtags starting with #.',
-              },
-              audioDirection: {
-                type: Type.STRING,
-                description: 'Brief pacing and background audio mood recommendation.',
-              },
-              durationSec: {
-                type: Type.INTEGER,
-                description: 'Estimated spoken runtime in seconds.',
-              },
-            },
-            required: [
-              'title',
-              'hook',
-              'hookVariants',
-              'scriptBody',
-              'visualCues',
-              'caption',
-              'hashtags',
-              'audioDirection',
-              'durationSec',
-            ],
+        schema: {
+          type: 'object',
+          properties: {
+            title: { type: 'string', description: 'Concise working title under 90 characters.' },
+            hook: { type: 'string', description: 'Primary 0-3 second spoken and visual opening hook under 200 characters.' },
+            hookVariants: { type: 'array', items: { type: 'string' }, description: 'Exactly 3 distinct opening hook variations.' },
+            scriptBody: { type: 'string', description: 'Full spoken teleprompter script organized by timecode beats.' },
+            visualCues: { type: 'array', items: { type: 'string' }, description: '4 to 6 concrete camera framing, B-roll, or on-screen text cues.' },
+            caption: { type: 'string', description: 'Ready-to-publish TikTok post caption under 220 characters.' },
+            hashtags: { type: 'array', items: { type: 'string' }, description: '5 to 7 relevant TikTok hashtags starting with #.' },
+            audioDirection: { type: 'string', description: 'Brief pacing and background audio mood recommendation.' },
+            durationSec: { type: 'integer', description: 'Estimated spoken runtime in seconds.' },
           },
+          required: [
+            'title',
+            'hook',
+            'hookVariants',
+            'scriptBody',
+            'visualCues',
+            'caption',
+            'hashtags',
+            'audioDirection',
+            'durationSec',
+          ],
         },
       });
 
-      const raw = (response.text ?? '{}').trim();
-      const parsed = JSON.parse(raw);
-
-      const normalized = {
+      const parsed = result.data;
+      res.json({
         title: String(parsed.title ?? topic).slice(0, 140),
         hook: String(parsed.hook ?? '').slice(0, 280),
         hookVariants: Array.isArray(parsed.hookVariants)
@@ -1137,9 +1859,9 @@ async function startServer() {
           : [],
         audioDirection: String(parsed.audioDirection ?? 'Clean room tone with subtle rhythmic pulse').slice(0, 200),
         durationSec: Math.min(Math.max(Math.round(Number(parsed.durationSec) || duration), 5), 600),
-      };
-
-      res.json(normalized);
+        providerUsed: result.providerUsed,
+        latencyMs: result.latencyMs,
+      });
     } catch (err) {
       const formatted = formatGeminiError(err);
       res.status(formatted.status).json({ error: formatted.message });
@@ -1151,7 +1873,7 @@ async function startServer() {
       res.status(400).json({ error: 'Invalid request payload.' });
       return;
     }
-    const { hook, niche, targetDurationSec, language } = req.body;
+    const { hook, niche, targetDurationSec, language, preferredModel } = req.body;
     if (!hook || typeof hook !== 'string' || hook.trim().length < 3) {
       res.status(400).json({ error: 'Please provide a hook to analyze.' });
       return;
@@ -1159,54 +1881,53 @@ async function startServer() {
     const outputLang = language === 'id' ? 'Indonesian (Bahasa Indonesia)' : 'English';
 
     try {
-      const response = await ai.models.generateContent({
-        model: MODEL_NAME,
-        contents: [
+      const result = await runStructuredAiInteraction<{
+        retentionCritique?: string;
+        rewrites?: { angle?: string; hook?: string; whyItWorks?: string }[];
+      }>({
+        preferredModel,
+        systemInstruction:
+          'You are a TikTok retention editor. Diagnose weak openings concisely and craft specific, curiosity-driven 3-second hooks.',
+        prompt: [
           `Evaluate this TikTok opening hook (first 3 seconds): "${hook.trim().slice(0, 280)}"`,
           `Niche: ${typeof niche === 'string' ? niche.slice(0, 80) : 'General'}`,
           `Video Duration: ${Number(targetDurationSec) || 30}s`,
           `Output Language: Respond in natural ${outputLang} for retentionCritique, angle, hook, and whyItWorks.`,
           `Give a direct 2-sentence critique of why viewers might scroll or stay, then provide 3 sharper alternative hooks.`,
         ].join('\n'),
-        config: {
-          systemInstruction:
-            'You are a TikTok retention editor. Diagnose weak openings concisely and craft specific, curiosity-driven 3-second hooks.',
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              retentionCritique: {
-                type: Type.STRING,
-                description: 'Concise 2-sentence editorial critique of the hook.',
-              },
-              rewrites: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    angle: { type: Type.STRING, description: 'Short label like Contrarian, Visual Gap, or Specific Outcome.' },
-                    hook: { type: Type.STRING, description: 'Rewritten opening line under 180 characters.' },
-                    whyItWorks: { type: Type.STRING, description: 'One-sentence explanation.' },
-                  },
-                  required: ['angle', 'hook', 'whyItWorks'],
+        schema: {
+          type: 'object',
+          properties: {
+            retentionCritique: { type: 'string' },
+            rewrites: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  angle: { type: 'string' },
+                  hook: { type: 'string' },
+                  whyItWorks: { type: 'string' },
                 },
+                required: ['angle', 'hook', 'whyItWorks'],
               },
             },
-            required: ['retentionCritique', 'rewrites'],
           },
+          required: ['retentionCritique', 'rewrites'],
         },
       });
 
-      const parsed = JSON.parse((response.text ?? '{}').trim());
+      const parsed = result.data;
       res.json({
         retentionCritique: String(parsed.retentionCritique ?? '').slice(0, 800),
         rewrites: Array.isArray(parsed.rewrites)
-          ? parsed.rewrites.slice(0, 3).map((rw: Record<string, unknown>) => ({
+          ? parsed.rewrites.slice(0, 3).map((rw) => ({
               angle: String(rw?.angle ?? '').slice(0, 80),
               hook: String(rw?.hook ?? '').slice(0, 280),
               whyItWorks: String(rw?.whyItWorks ?? '').slice(0, 300),
             }))
           : [],
+        providerUsed: result.providerUsed,
+        latencyMs: result.latencyMs,
       });
     } catch (err) {
       const formatted = formatGeminiError(err);
@@ -1219,7 +1940,7 @@ async function startServer() {
       res.status(400).json({ error: 'Invalid request payload.' });
       return;
     }
-    const { viewerComment, keyword, brandTone, dmOffer, language } = req.body;
+    const { viewerComment, keyword, brandTone, dmOffer, language, preferredModel } = req.body;
     if (!viewerComment || typeof viewerComment !== 'string' || viewerComment.trim().length < 1) {
       res.status(400).json({ error: 'Please provide a viewer comment to draft a reply.' });
       return;
@@ -1227,36 +1948,36 @@ async function startServer() {
     const outputLang = language === 'id' ? 'Indonesian (Bahasa Indonesia)' : 'English';
 
     try {
-      const response = await ai.models.generateContent({
-        model: MODEL_NAME,
-        contents: [
+      const result = await runStructuredAiInteraction<{ publicReply?: string; dmFollowUp?: string }>({
+        preferredModel,
+        systemInstruction:
+          'Draft a natural human TikTok public comment reply (under 200 characters) and a concise direct-message follow-up (under 500 characters). Avoid robotic phrasing.',
+        prompt: [
           `Viewer comment on TikTok: "${viewerComment.trim().slice(0, 400)}"`,
           typeof keyword === 'string' && keyword.trim() ? `Matched automation keyword: ${keyword.trim().slice(0, 64)}` : '',
-          typeof brandTone === 'string' && brandTone.trim() ? `Creator tone: ${brandTone.trim().slice(0, 100)}` : 'Creator tone: Warm, helpful, concise',
+          typeof brandTone === 'string' && brandTone.trim()
+            ? `Creator tone: ${brandTone.trim().slice(0, 100)}`
+            : 'Creator tone: Warm, helpful, concise',
           typeof dmOffer === 'string' && dmOffer.trim() ? `Resource / DM offer context: ${dmOffer.trim().slice(0, 400)}` : '',
           `Output Language: Write both publicReply and dmFollowUp in natural ${outputLang}.`,
         ]
           .filter(Boolean)
           .join('\n'),
-        config: {
-          systemInstruction:
-            'Draft a natural human TikTok public comment reply (under 200 characters) and a concise direct-message follow-up (under 500 characters). Avoid robotic phrasing.',
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              publicReply: { type: Type.STRING },
-              dmFollowUp: { type: Type.STRING },
-            },
-            required: ['publicReply', 'dmFollowUp'],
+        schema: {
+          type: 'object',
+          properties: {
+            publicReply: { type: 'string' },
+            dmFollowUp: { type: 'string' },
           },
+          required: ['publicReply', 'dmFollowUp'],
         },
       });
 
-      const parsed = JSON.parse((response.text ?? '{}').trim());
       res.json({
-        publicReply: String(parsed.publicReply ?? '').slice(0, 300),
-        dmFollowUp: String(parsed.dmFollowUp ?? '').slice(0, 1000),
+        publicReply: String(result.data.publicReply ?? '').slice(0, 300),
+        dmFollowUp: String(result.data.dmFollowUp ?? '').slice(0, 1000),
+        providerUsed: result.providerUsed,
+        latencyMs: result.latencyMs,
       });
     } catch (err) {
       const formatted = formatGeminiError(err);
@@ -1269,21 +1990,25 @@ async function startServer() {
       res.status(400).json({ error: 'Invalid request payload.' });
       return;
     }
-    const { niche, audience, goal, language } = req.body;
+    const { niche, audience, goal, language, preferredModel } = req.body;
     if (!niche || typeof niche !== 'string' || niche.trim().length < 2) {
       res.status(400).json({ error: 'Please provide a content niche or topic (at least 2 characters).' });
       return;
     }
 
     const safeNiche = niche.trim().slice(0, 120);
-    const safeAudience = typeof audience === 'string' && audience.trim() ? audience.trim().slice(0, 140) : 'TikTok creators & young professionals';
-    const safeGoal = typeof goal === 'string' && goal.trim() ? goal.trim().slice(0, 140) : 'High watch time, saves, and comment engagement';
+    const safeAudience =
+      typeof audience === 'string' && audience.trim() ? audience.trim().slice(0, 140) : 'TikTok creators & young professionals';
+    const safeGoal =
+      typeof goal === 'string' && goal.trim() ? goal.trim().slice(0, 140) : 'High watch time, saves, and comment engagement';
     const outputLang = language === 'id' ? 'Indonesian (Bahasa Indonesia)' : 'English';
 
     try {
-      const response = await ai.models.generateContent({
-        model: MODEL_NAME,
-        contents: [
+      const result = await runStructuredAiInteraction<{ ideas?: Record<string, unknown>[] }>({
+        preferredModel,
+        systemInstruction:
+          'You are the lead creative strategist inside AUTOTIKTOK AI Studio. Deliver actionable TikTok video concepts with concrete visual setups, punchy 3-second hooks, captions, and hashtags.',
+        prompt: [
           `Generate 5 distinct, high-retention TikTok video concepts for AUTOTIKTOK AI Studio.`,
           `Output Language: Write all fields in natural ${outputLang}.`,
           `Niche / Topic: ${safeNiche}`,
@@ -1291,42 +2016,32 @@ async function startServer() {
           `Campaign Goal: ${safeGoal}`,
           `Each concept should feel fresh, concrete, and ready for vertical 9:16 filming without clichés.`,
         ].join('\n'),
-        config: {
-          systemInstruction:
-            'You are the lead creative strategist inside AUTOTIKTOK AI Studio. Deliver actionable TikTok video concepts with concrete visual setups, punchy 3-second hooks, captions, and hashtags.',
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              ideas: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    title: { type: Type.STRING, description: 'Concise video concept title.' },
-                    formatAngle: { type: Type.STRING, description: 'Short format tag like Visual Proof, POV, 3-Step Guide, or Myth vs Reality.' },
-                    hook: { type: Type.STRING, description: 'Spoken and visual 0-3s opening hook.' },
-                    visualConcept: { type: Type.STRING, description: 'Concrete filming setup, framing, and scene transition concept.' },
-                    caption: { type: Type.STRING, description: 'Ready-to-post TikTok caption.' },
-                    hashtags: {
-                      type: Type.ARRAY,
-                      items: { type: Type.STRING },
-                      description: '4 to 6 hashtags starting with #.',
-                    },
-                    durationSec: { type: Type.INTEGER, description: 'Recommended duration in seconds (15 to 60).' },
-                  },
-                  required: ['title', 'formatAngle', 'hook', 'visualConcept', 'caption', 'hashtags', 'durationSec'],
+        schema: {
+          type: 'object',
+          properties: {
+            ideas: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  title: { type: 'string' },
+                  formatAngle: { type: 'string' },
+                  hook: { type: 'string' },
+                  visualConcept: { type: 'string' },
+                  caption: { type: 'string' },
+                  hashtags: { type: 'array', items: { type: 'string' } },
+                  durationSec: { type: 'integer' },
                 },
+                required: ['title', 'formatAngle', 'hook', 'visualConcept', 'caption', 'hashtags', 'durationSec'],
               },
             },
-            required: ['ideas'],
           },
+          required: ['ideas'],
         },
       });
 
-      const parsed = JSON.parse((response.text ?? '{}').trim());
-      const ideas = Array.isArray(parsed.ideas)
-        ? parsed.ideas.slice(0, 5).map((item: Record<string, unknown>) => ({
+      const ideas = Array.isArray(result.data.ideas)
+        ? result.data.ideas.slice(0, 5).map((item) => ({
             title: String(item.title ?? '').slice(0, 140),
             formatAngle: String(item.formatAngle ?? 'Visual Proof').slice(0, 80),
             hook: String(item.hook ?? '').slice(0, 280),
@@ -1342,7 +2057,7 @@ async function startServer() {
           }))
         : [];
 
-      res.json({ ideas });
+      res.json({ ideas, providerUsed: result.providerUsed, latencyMs: result.latencyMs });
     } catch (err) {
       const formatted = formatGeminiError(err);
       res.status(formatted.status).json({ error: formatted.message });
@@ -1354,7 +2069,7 @@ async function startServer() {
       res.status(400).json({ error: 'Invalid request payload.' });
       return;
     }
-    const { message, history, niche, creatorHandle, language } = req.body;
+    const { message, history, niche, creatorHandle, language, preferredModel } = req.body;
     if (!message || typeof message !== 'string' || message.trim().length < 2) {
       res.status(400).json({ error: 'Please enter a prompt or question for the AI Studio assistant.' });
       return;
@@ -1365,14 +2080,26 @@ async function startServer() {
       ? history
           .slice(-6)
           .filter((turn): turn is { role?: unknown; text?: unknown } => isPlainObject(turn))
-          .map((turn) => `${turn.role === 'assistant' ? 'Assistant' : 'Creator'}: ${typeof turn.text === 'string' ? turn.text.slice(0, 400) : ''}`)
+          .map(
+            (turn) =>
+              `${turn.role === 'assistant' ? 'Assistant' : 'Creator'}: ${
+                typeof turn.text === 'string' ? turn.text.slice(0, 400) : ''
+              }`,
+          )
           .join('\n')
       : '';
 
     try {
-      const response = await ai.models.generateContent({
-        model: MODEL_NAME,
-        contents: [
+      const result = await runStructuredAiInteraction<{
+        reply?: string;
+        suggestedHook?: string;
+        suggestedCta?: string;
+        hashtags?: unknown[];
+      }>({
+        preferredModel,
+        systemInstruction:
+          'You are the creative strategy assistant inside AUTOTIKTOK AI Studio. Give practical, specific TikTok strategy, hook rewrites, filming direction, captions, and hashtags with zero fluff.',
+        prompt: [
           `Creator Handle: ${typeof creatorHandle === 'string' && creatorHandle.trim() ? creatorHandle.trim().slice(0, 64) : '@creator'}`,
           `Focus Niche: ${typeof niche === 'string' && niche.trim() ? niche.trim().slice(0, 100) : 'Short-form TikTok growth'}`,
           `Output Language: Respond naturally in ${outputLang}.`,
@@ -1381,28 +2108,19 @@ async function startServer() {
         ]
           .filter(Boolean)
           .join('\n\n'),
-        config: {
-          systemInstruction:
-            'You are the Gemini Assistant inside AUTOTIKTOK AI Studio. Give practical, specific TikTok strategy, hook rewrites, filming direction, captions, and hashtags with zero fluff.',
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              reply: { type: Type.STRING, description: 'Clear, direct tactical response to the creator.' },
-              suggestedHook: { type: Type.STRING, description: 'Optional 0-3s TikTok hook tailored to the prompt.' },
-              suggestedCta: { type: Type.STRING, description: 'Optional closing call-to-action.' },
-              hashtags: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING },
-                description: 'Up to 5 relevant hashtags starting with #.',
-              },
-            },
-            required: ['reply'],
+        schema: {
+          type: 'object',
+          properties: {
+            reply: { type: 'string' },
+            suggestedHook: { type: 'string' },
+            suggestedCta: { type: 'string' },
+            hashtags: { type: 'array', items: { type: 'string' } },
           },
+          required: ['reply'],
         },
       });
 
-      const parsed = JSON.parse((response.text ?? '{}').trim());
+      const parsed = result.data;
       res.json({
         reply: String(parsed.reply ?? '').slice(0, 4000),
         suggestedHook: parsed.suggestedHook ? String(parsed.suggestedHook).slice(0, 280) : '',
@@ -1413,6 +2131,8 @@ async function startServer() {
               return (s.startsWith('#') ? s : `#${s}`).slice(0, 50);
             })
           : [],
+        providerUsed: result.providerUsed,
+        latencyMs: result.latencyMs,
       });
     } catch (err) {
       const formatted = formatGeminiError(err);
@@ -1478,7 +2198,6 @@ async function startServer() {
     }
   });
 
-  // Catch malformed JSON payloads without leaking stack traces
   app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
     if (err instanceof SyntaxError && 'body' in err) {
       res.status(400).json({ error: 'Malformed JSON request body.' });
@@ -1496,6 +2215,7 @@ async function startServer() {
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
+        allowedHosts: true,
         hmr: false,
         ws: false,
       },

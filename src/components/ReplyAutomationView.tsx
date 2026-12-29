@@ -127,7 +127,7 @@ export function ReplyAutomationView({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
       <div className="lg:col-span-7 space-y-6">
-        <div className="futuristic-panel rounded-xl p-6">
+        <div className="futuristic-panel rounded-xl p-4 sm:p-6">
           <h2 className="text-base font-semibold neon-text-gradient mb-4">
             {t.replies.newRuleTitle}
           </h2>
@@ -214,7 +214,7 @@ export function ReplyAutomationView({
         </div>
 
         <div className="futuristic-panel rounded-xl overflow-hidden">
-          <div className="px-6 py-4 border-b border-cyan-500/20 flex items-center justify-between">
+          <div className="px-4 sm:px-6 py-4 border-b border-cyan-500/20 flex items-center justify-between">
             <h3 className="text-sm font-semibold neon-text-gradient">
               {t.replies.configuredTitle} ({rules.length})
             </h3>
@@ -227,9 +227,9 @@ export function ReplyAutomationView({
           ) : (
             <div className="divide-y divide-slate-800/80">
               {rules.map((rule) => (
-                <div key={rule.id} className="p-5 flex items-start justify-between gap-4 hover:bg-slate-800/35 transition-colors">
+                <div key={rule.id} className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-3 sm:gap-4 hover:bg-slate-800/35 transition-colors">
                   <div className="min-w-0 space-y-1">
-                    <div className="flex items-center gap-2 text-xs text-slate-400">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-400">
                       <span className="font-mono font-semibold neon-text-gradient">{rule.keyword}</span>
                       <span aria-hidden="true">·</span>
                       <span>
@@ -275,7 +275,7 @@ export function ReplyAutomationView({
       </div>
 
       <div className="lg:col-span-5">
-        <div className="futuristic-panel rounded-xl p-6 space-y-4">
+        <div className="futuristic-panel rounded-xl p-4 sm:p-6 space-y-4">
           <h3 className="text-base font-semibold neon-text-gradient">{t.replies.simTitle}</h3>
 
           <div>

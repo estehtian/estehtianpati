@@ -1,8 +1,10 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import type { User } from 'firebase/auth';
 import {
   CheckCircle2,
+  Cpu,
   Database,
+  Download,
   Loader2,
   Lock,
   LogIn,
@@ -11,10 +13,14 @@ import {
   ShieldCheck,
   Sliders,
   Sparkles,
+  Trash2,
 } from 'lucide-react';
 import { getTranslations } from '../i18n';
+import { authorizedFetch } from '../services/apiClient';
 import {
   LIMITS,
+  type AiModelRouteId,
+  type AiProviderStatus,
   type AppLanguage,
   type AutomationRun,
   type AutomationWorkflow,
@@ -44,10 +50,14 @@ interface CoreSystemViewProps {
     defaultDurationSec: number;
     defaultHookStyle: string;
     defaultWebhookUrl: string;
+    preferredAiModel?: AiModelRouteId;
   }) => Promise<void>;
   onSwitchGoogleAccount: () => Promise<void>;
   onSignOut: () => Promise<void>;
   onSeedStarterPack: () => Promise<void>;
+  onClearSubcollection?: (
+    sub: 'runs' | 'posts' | 'automations' | 'replyRules' | 'videoJobs' | 'scheduledJobs' | 'socialChannels',
+  ) => Promise<number>;
 }
 
 export function CoreSystemView({
@@ -66,8 +76,10 @@ export function CoreSystemView({
   onSwitchGoogleAccount,
   onSignOut,
   onSeedStarterPack,
+  onClearSubcollection,
 }: CoreSystemViewProps) {
   const t = getTranslations(language);
+  const isId = language === 'id';
   const [displayName, setDisplayName] = useState(profile.displayName || user.displayName || 'Creator');
   const [handle, setHandle] = useState(profile.handle || '@creator');
   const [timezone, setTimezone] = useState(profile.defaultTimezone || 'Asia/Jakarta');
@@ -77,12 +89,34 @@ export function CoreSystemView({
     profile.defaultHookStyle || 'Visual Proof First',
   );
   const [defaultWebhookUrl, setDefaultWebhookUrl] = useState(profile.defaultWebhookUrl || '');
+  const [preferredAiModel, setPreferredAiModel] = useState<AiModelRouteId>(profile.preferredAiModel || 'auto');
+
+  const [providers, setProviders] = useState<AiProviderStatus[]>([]);
+  const [confirmCleanupTarget, setConfirmCleanupTarget] = useState<'runs' | 'posts' | null>(null);
+  const [cleaning, setCleaning] = useState(false);
 
   const [saving, setSaving] = useState(false);
   const [switching, setSwitching] = useState(false);
   const [ttBusy, setTtBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    authorizedFetch('/api/ai-engine/providers')
+      .then((res) => res.json())
+      .then((data) => {
+        if (mounted && Array.isArray(data.providers)) {
+          setProviders(data.providers as AiProviderStatus[]);
+        }
+      })
+      .catch(() => {
+        // Non-blocking
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -106,6 +140,7 @@ export function CoreSystemView({
         defaultDurationSec: Number(defaultDurationSec) || 35,
         defaultHookStyle,
         defaultWebhookUrl: defaultWebhookUrl.trim(),
+        preferredAiModel,
       });
       setHandle(normalizedHandle);
       setNotice(t.coreSystem.configSavedNotice);
@@ -129,7 +164,7 @@ export function CoreSystemView({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
       <div className="lg:col-span-7 space-y-6">
-        <div className="futuristic-panel rounded-xl p-6 space-y-5">
+        <div className="futuristic-panel rounded-xl p-4 sm:p-6 space-y-5">
           <h2 className="text-base font-semibold neon-text-gradient">{t.coreSystem.identityTitle}</h2>
 
           <div className="neon-frame p-4 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -156,7 +191,7 @@ export function CoreSystemView({
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
                 disabled={switching}
@@ -374,18 +409,35 @@ export function CoreSystemView({
               </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                {t.coreSystem.defaultWebhookLabel}
-              </label>
-              <input
-                type="url"
-                maxLength={LIMITS.WEBHOOK_MAX}
-                value={defaultWebhookUrl}
-                onChange={(e) => setDefaultWebhookUrl(e.target.value)}
-                placeholder="https://..."
-                className={`${inputCls} font-mono`}
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                  {t.coreSystem.defaultWebhookLabel}
+                </label>
+                <input
+                  type="url"
+                  maxLength={LIMITS.WEBHOOK_MAX}
+                  value={defaultWebhookUrl}
+                  onChange={(e) => setDefaultWebhookUrl(e.target.value)}
+                  placeholder="https://..."
+                  className={`${inputCls} font-mono`}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                  {isId ? 'Route Model AI Default' : 'Default AI Model Route'}
+                </label>
+                <select
+                  value={preferredAiModel}
+                  onChange={(e) => setPreferredAiModel(e.target.value as AiModelRouteId)}
+                  className={`${inputCls} font-mono`}
+                >
+                  <option value="auto">Auto Router (Fallback)</option>
+                  <option value="gemini-4-hydrogen">gemini-4-hydrogen</option>
+                  <option value="gemini-helium">gemini-helium</option>
+                  <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
+                </select>
+              </div>
             </div>
 
             <div className="flex justify-end pt-2">
@@ -406,7 +458,7 @@ export function CoreSystemView({
 
       {/* Workspace Summary (No database IDs, project IDs, UIDs, or raw JSON) */}
       <div className="lg:col-span-5 space-y-6">
-        <div className="futuristic-panel rounded-xl p-6 space-y-5">
+        <div className="futuristic-panel rounded-xl p-4 sm:p-6 space-y-5">
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-base font-semibold neon-text-gradient">{t.coreSystem.dbTitle}</h2>
             <Database className="w-5 h-5 text-cyan-300 shrink-0" />
@@ -433,7 +485,7 @@ export function CoreSystemView({
             </table>
           </div>
 
-          <div className="pt-2">
+          <div className="pt-2 space-y-2">
             <button
               type="button"
               disabled={seeding}
@@ -445,7 +497,140 @@ export function CoreSystemView({
                 {seeding ? t.coreDashboard.loadingStarterPack : t.coreSystem.seedBtn}
               </span>
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                const payload = {
+                  exportedAt: new Date().toISOString(),
+                  profile: { displayName, handle, timezone, preferredAiModel },
+                  automations: automations.map(({ id, name, niche, status, cadenceLabel, runCount }) => ({
+                    id, name, niche, status, cadenceLabel, runCount,
+                  })),
+                  posts: posts.map(({ id, title, hook, status, scheduledFor, viralScore }) => ({
+                    id, title, hook, status, scheduledFor, viralScore,
+                  })),
+                  replyRules: replyRules.map(({ id, keyword, matchMode, publicReply, isActive }) => ({
+                    id, keyword, matchMode, publicReply, isActive,
+                  })),
+                };
+                const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `estehtian-backup-${new Date().toISOString().slice(0, 10)}.json`;
+                a.click();
+                URL.revokeObjectURL(url);
+              }}
+              className="neon-btn w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg cursor-pointer"
+            >
+              <Download className="w-4 h-4 text-cyan-300" />
+              <span>{isId ? 'Ekspor Backup JSON' : 'Export Workspace JSON'}</span>
+            </button>
           </div>
+        </div>
+
+        {/* AI Multi-Provider Engine Status (Server-side secrets only) */}
+        <div className="futuristic-panel rounded-xl p-4 sm:p-6 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold neon-text-gradient flex items-center gap-2">
+              <Cpu className="w-4 h-4 text-cyan-300" />
+              {isId ? 'Status AI Multi-Provider Engine' : 'AI Multi-Provider Engine'}
+            </h3>
+          </div>
+          <p className="text-[11px] text-slate-400">
+            {isId
+              ? 'Semua kredensial dikelola aman melalui environment server. Tidak ada API key yang dimasukkan atau disimpan di browser.'
+              : 'Provider credentials are read strictly from server environment variables — zero keys stored in browser.'}
+          </p>
+          <div className="space-y-2">
+            {providers.map((p) => (
+              <div key={p.id} className="neon-frame rounded-lg px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                <div className="min-w-0">
+                  <p className="font-medium text-slate-100 truncate">{p.label}</p>
+                  <p className="text-[10px] font-mono text-slate-400 truncate">{p.models.join(', ')}</p>
+                </div>
+                <span className={`font-mono text-[10px] uppercase shrink-0 ${p.configured ? 'text-emerald-300' : 'text-slate-400'}`}>
+                  {p.configured ? (isId ? 'Siap' : 'Active') : isId ? 'Opsional' : 'Standby'}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Security Audit Checklist & Safe Reset */}
+        <div className="futuristic-panel rounded-xl p-4 sm:p-6 space-y-3">
+          <h3 className="text-sm font-semibold neon-text-gradient flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-emerald-300" />
+            {isId ? 'Checklist Keamanan Akun' : 'Security Posture Checklist'}
+          </h3>
+          <ul className="space-y-1.5 text-xs text-slate-200">
+            <li className="flex items-center gap-2"><CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />Verified Google Email Gate</li>
+            <li className="flex items-center gap-2"><CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />TikTok OAuth 2.0 PKCE S256 & Server Vault</li>
+            <li className="flex items-center gap-2"><CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />SSRF DNS Guard & Rate Limiting</li>
+            <li className="flex items-center gap-2"><CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />Owner-Scoped Firestore Rules</li>
+            <li className="flex items-center gap-2"><CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />Zero API Keys in Client Storage</li>
+          </ul>
+
+          {onClearSubcollection && (
+            <div className="pt-3 border-t border-cyan-500/15 space-y-2">
+              <p className="text-[11px] font-medium text-rose-300">{isId ? 'Pembersihan Data Aman' : 'Safe Workspace Cleanup'}</p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmCleanupTarget('runs')}
+                  className="neon-btn-danger inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold rounded-lg cursor-pointer"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  <span>{isId ? 'Bersihkan Riwayat Run' : 'Clear Run Logs'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmCleanupTarget('posts')}
+                  className="neon-btn-danger inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold rounded-lg cursor-pointer"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  <span>{isId ? 'Bersihkan Draft & Post' : 'Clear Posts'}</span>
+                </button>
+              </div>
+              {confirmCleanupTarget && (
+                <div className="p-3 bg-red-950/60 border border-red-500/40 rounded-lg space-y-2 text-xs text-red-100">
+                  <p>
+                    {isId
+                      ? `Yakin hapus hingga 100 catatan di koleksi "${confirmCleanupTarget}"? Tindakan ini tidak bisa dibatalkan.`
+                      : `Delete up to 100 records in "${confirmCleanupTarget}"? This action cannot be undone.`}
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={cleaning}
+                      onClick={async () => {
+                        setCleaning(true);
+                        try {
+                          const removed = await onClearSubcollection(confirmCleanupTarget);
+                          setNotice(isId ? `${removed} catatan berhasil dibersihkan.` : `Cleared ${removed} records.`);
+                        } catch (err) {
+                          setError(err instanceof Error ? err.message : 'Cleanup failed.');
+                        } finally {
+                          setCleaning(false);
+                          setConfirmCleanupTarget(null);
+                        }
+                      }}
+                      className="px-3 py-1 rounded bg-red-600 hover:bg-red-500 text-white font-semibold cursor-pointer disabled:opacity-50"
+                    >
+                      {cleaning ? '...' : isId ? 'Ya, Hapus' : 'Confirm Delete'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmCleanupTarget(null)}
+                      className="px-3 py-1 rounded bg-slate-800 text-slate-200 cursor-pointer"
+                    >
+                      {isId ? 'Batal' : 'Cancel'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </div>

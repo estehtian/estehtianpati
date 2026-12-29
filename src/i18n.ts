@@ -55,23 +55,34 @@ export const translations = {
     },
     nav: {
       coreDashboard: 'Dashboard',
+      coreProjects: 'Projects',
+      coreSaas: 'Plans & Team',
       coreSystem: 'System Config',
       coreLogs: 'Activity Logs',
       aiStudio: 'Content Studio',
+      videoStudio: 'Video Studio',
       automations: 'Pipelines',
       queue: 'Content Queue',
       calendar: 'Publish Schedule',
       replies: 'Comment Replies',
-      tiktok: 'Official TikTok',
-      monitoring: 'Monitoring & Reports',
+      tiktok: 'Social & TikTok',
+      monitoring: 'Monitoring & Analytics',
     },
     sections: {
       'core-dashboard': {
         title: 'AUTOTIKTOK Core · Dashboard',
         subtitle: '',
       },
+      'core-projects': {
+        title: 'AUTOTIKTOK Core · Multi-Project Manager',
+        subtitle: '',
+      },
+      'core-saas': {
+        title: 'AUTOTIKTOK Core · SaaS Plans & Team RBAC',
+        subtitle: '',
+      },
       'core-system': {
-        title: 'AUTOTIKTOK Core · System Config',
+        title: 'AUTOTIKTOK Core · System & Security',
         subtitle: '',
       },
       'core-logs': {
@@ -79,7 +90,11 @@ export const translations = {
         subtitle: '',
       },
       'ai-studio': {
-        title: 'AUTOTIKTOK Studio',
+        title: 'AUTOTIKTOK Studio · AI & Intelligence',
+        subtitle: '',
+      },
+      'video-studio': {
+        title: 'AUTOTIKTOK Studio · Automated Video Production',
         subtitle: '',
       },
       'auto-pipelines': {
@@ -91,7 +106,7 @@ export const translations = {
         subtitle: '',
       },
       'auto-calendar': {
-        title: 'AUTOTIKTOK Automation · Publish Schedule',
+        title: 'AUTOTIKTOK Automation · Scheduler & Calendar',
         subtitle: '',
       },
       'auto-replies': {
@@ -99,11 +114,11 @@ export const translations = {
         subtitle: '',
       },
       'auto-tiktok': {
-        title: 'AUTOTIKTOK Automation · Official TikTok',
+        title: 'AUTOTIKTOK Automation · Social & TikTok',
         subtitle: '',
       },
       'auto-monitoring': {
-        title: 'AUTOTIKTOK Automation · Monitoring & Reports',
+        title: 'AUTOTIKTOK Automation · Monitoring & Analytics',
         subtitle: '',
       },
     },
@@ -576,23 +591,34 @@ export const translations = {
     },
     nav: {
       coreDashboard: 'Dashboard',
-      coreSystem: 'Konfigurasi Sistem',
+      coreProjects: 'Proyek',
+      coreSaas: 'Paket & Tim',
+      coreSystem: 'Konfigurasi & Keamanan',
       coreLogs: 'Log Aktivitas',
-      aiStudio: 'Studio Konten',
+      aiStudio: 'Studio & Intelijen AI',
+      videoStudio: 'Produksi Video',
       automations: 'Alur Otomasi',
       queue: 'Antrean Konten',
-      calendar: 'Jadwal Publikasi',
+      calendar: 'Scheduler & Jadwal',
       replies: 'Balas Komentar',
-      tiktok: 'Integrasi TikTok Resmi',
-      monitoring: 'Monitoring & Performa',
+      tiktok: 'Sosial & TikTok Resmi',
+      monitoring: 'Monitoring & Analitik',
     },
     sections: {
       'core-dashboard': {
         title: 'AUTOTIKTOK Core · Dashboard',
         subtitle: '',
       },
+      'core-projects': {
+        title: 'AUTOTIKTOK Core · Multi-Proyek',
+        subtitle: '',
+      },
+      'core-saas': {
+        title: 'AUTOTIKTOK Core · Manajemen SaaS & Tim',
+        subtitle: '',
+      },
       'core-system': {
-        title: 'AUTOTIKTOK Core · Konfigurasi',
+        title: 'AUTOTIKTOK Core · Konfigurasi & Keamanan',
         subtitle: '',
       },
       'core-logs': {
@@ -600,7 +626,11 @@ export const translations = {
         subtitle: '',
       },
       'ai-studio': {
-        title: 'AUTOTIKTOK Studio',
+        title: 'AUTOTIKTOK Studio · AI & Intelijen',
+        subtitle: '',
+      },
+      'video-studio': {
+        title: 'AUTOTIKTOK Studio · Produksi Video Otomatis',
         subtitle: '',
       },
       'auto-pipelines': {
@@ -612,7 +642,7 @@ export const translations = {
         subtitle: '',
       },
       'auto-calendar': {
-        title: 'AUTOTIKTOK Automation · Jadwal Publikasi',
+        title: 'AUTOTIKTOK Automation · Scheduler & Jadwal',
         subtitle: '',
       },
       'auto-replies': {
@@ -620,11 +650,11 @@ export const translations = {
         subtitle: '',
       },
       'auto-tiktok': {
-        title: 'AUTOTIKTOK Automation · TikTok Resmi',
+        title: 'AUTOTIKTOK Automation · Sosial & TikTok Resmi',
         subtitle: '',
       },
       'auto-monitoring': {
-        title: 'AUTOTIKTOK Automation · Monitoring & Performa',
+        title: 'AUTOTIKTOK Automation · Monitoring & Analitik',
         subtitle: '',
       },
     },

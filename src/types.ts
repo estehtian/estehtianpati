@@ -6,10 +6,32 @@ export type TriggerType = 'schedule' | 'trend_alert' | 'comment_keyword';
 export type AutomationStatus = 'active' | 'paused' | 'draft';
 export type PostStatus = 'draft' | 'scheduled' | 'published' | 'archived';
 export type ReplyMatchMode = 'exact' | 'contains';
-export type RunActionType = 'ai_generate' | 'webhook_dispatch' | 'reply_draft' | 'tiktok_dispatch';
+export type RunActionType =
+  | 'ai_generate'
+  | 'webhook_dispatch'
+  | 'reply_draft'
+  | 'tiktok_dispatch'
+  | 'video_render'
+  | 'scheduler_run'
+  | 'social_dispatch'
+  | 'intelligence_scan';
 export type RunOutcome = 'succeeded' | 'failed';
 export type TikTokPublishMode = 'direct_post' | 'inbox_draft' | 'webhook_relay';
 export type TikTokPrivacyLevel = 'PUBLIC_TO_EVERYONE' | 'MUTUAL_FOLLOW_FRIENDS' | 'SELF_ONLY';
+
+export type AiModelRouteId =
+  | 'auto'
+  | 'gemini-4-hydrogen'
+  | 'gemini-helium'
+  | 'gemini-3.5-flash-lite';
+
+export type SocialPlatform = 'tiktok' | 'youtube_shorts' | 'instagram_reels' | 'facebook_reels' | 'webhook';
+export type SocialChannelStatus = 'connected' | 'pending' | 'paused' | 'error';
+export type VideoJobStatus = 'queued' | 'storyboarding' | 'rendering' | 'ready' | 'failed';
+export type SchedulerJobStatus = 'active' | 'paused' | 'running' | 'failed' | 'completed';
+export type PlanTier = 'free' | 'pro' | 'agency';
+export type TeamRole = 'owner' | 'admin' | 'editor' | 'viewer';
+export type TeamMemberStatus = 'active' | 'invited' | 'paused';
 
 // Blueprint boundary constants synced with firebase-blueprint.json & firestore.rules
 export const LIMITS = {
@@ -34,6 +56,11 @@ export const LIMITS = {
   HASHTAGS_MAX: 15,
   DURATION_MIN: 5,
   DURATION_MAX: 600,
+  EMAIL_MAX: 256,
+  CRON_MAX: 80,
+  NOTES_MAX: 600,
+  SCENES_MAX: 12,
+  SUMMARY_MAX: 400,
 } as const;
 
 export const COVER_ASSETS: Record<CoverKey, { label: string; src: string; alt: string }> = {
@@ -70,6 +97,24 @@ export interface UserProfile {
   tiktokAllowDuet?: boolean;
   tiktokAllowStitch?: boolean;
   tiktokAllowComments?: boolean;
+  planTier?: PlanTier;
+  activeProjectId?: string;
+  preferredAiModel?: AiModelRouteId;
+  aiMonthlyCalls?: number;
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
+}
+
+export interface StudioProject {
+  id: string;
+  ownerId: string;
+  name: string;
+  handle: string;
+  niche: string;
+  defaultLanguage: AppLanguage;
+  coverKey: CoverKey;
+  accentColor: 'cyan' | 'rose' | 'emerald' | 'amber';
+  status: 'active' | 'archived';
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }
@@ -77,6 +122,7 @@ export interface UserProfile {
 export interface AutomationWorkflow {
   id: string;
   ownerId: string;
+  projectId?: string;
   name: string;
   niche: string;
   triggerType: TriggerType;
@@ -96,6 +142,7 @@ export interface AutomationWorkflow {
 export interface TikTokPost {
   id: string;
   ownerId: string;
+  projectId?: string;
   automationId?: string;
   title: string;
   niche: string;
@@ -110,6 +157,7 @@ export interface TikTokPost {
   scheduledFor?: string;
   coverKey: CoverKey;
   status: PostStatus;
+  viralScore?: number;
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }
@@ -117,6 +165,7 @@ export interface TikTokPost {
 export interface ReplyRule {
   id: string;
   ownerId: string;
+  projectId?: string;
   keyword: string;
   matchMode: ReplyMatchMode;
   publicReply: string;
@@ -129,6 +178,7 @@ export interface ReplyRule {
 export interface AutomationRun {
   id: string;
   ownerId: string;
+  projectId?: string;
   automationId: string;
   automationName: string;
   actionType: RunActionType;
@@ -136,6 +186,80 @@ export interface AutomationRun {
   summary: string;
   postId?: string;
   createdAt: Timestamp;
+}
+
+export interface VideoSceneItem {
+  index: number;
+  startSec: number;
+  endSec: number;
+  headline: string;
+  voiceover: string;
+  visualPrompt: string;
+  onScreenText: string;
+}
+
+export interface VideoProductionJob {
+  id: string;
+  ownerId: string;
+  projectId?: string;
+  postId?: string;
+  title: string;
+  aspectRatio: '9:16' | '1:1' | '16:9';
+  coverKey: CoverKey;
+  durationSec: number;
+  stylePreset: string;
+  status: VideoJobStatus;
+  sceneCount: number;
+  subtitleFormat: 'srt' | 'vtt';
+  notes?: string;
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
+}
+
+export interface SocialChannel {
+  id: string;
+  ownerId: string;
+  projectId?: string;
+  platform: SocialPlatform;
+  accountName: string;
+  handle: string;
+  webhookUrl?: string;
+  defaultPrivacy: TikTokPrivacyLevel;
+  autoHashtags: boolean;
+  status: SocialChannelStatus;
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
+}
+
+export interface ScheduledJob {
+  id: string;
+  ownerId: string;
+  projectId?: string;
+  postId?: string;
+  name: string;
+  platform: SocialPlatform;
+  cadenceExpr: string;
+  intervalMinutes: number;
+  timezone: string;
+  webhookUrl?: string;
+  maxRetries: number;
+  retryCount: number;
+  status: SchedulerJobStatus;
+  lastOutcome?: string;
+  nextRunAtIso?: string;
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
+}
+
+export interface TeamMember {
+  id: string;
+  ownerId: string;
+  email: string;
+  displayName: string;
+  role: TeamRole;
+  status: TeamMemberStatus;
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
 }
 
 export interface GeneratedPostDraft {
@@ -172,3 +296,45 @@ export interface TikTokAuthStatus {
   } | null;
 }
 
+export interface AiProviderStatus {
+  id: string;
+  label: string;
+  configured: boolean;
+  isDefault: boolean;
+  models: string[];
+  role: string;
+}
+
+export interface ContentIntelligenceResult {
+  overallScore: number;
+  scores: {
+    hookStrength: number;
+    retentionPacing: number;
+    curiosityGap: number;
+    ctaClarity: number;
+    seoDiscovery: number;
+  };
+  sentiment: string;
+  summary: string;
+  strengths: string[];
+  risks: string[];
+  hashtagClusters: {
+    broad: string[];
+    niche: string[];
+    longTail: string[];
+  };
+  improvedHooks: { angle: string; hook: string; reason: string }[];
+  bestPostingSlots: string[];
+  providerUsed?: string;
+  latencyMs?: number;
+}
+
+export interface AnalyticsInsightsResult {
+  executiveSummary: string;
+  topOpportunities: string[];
+  bestPostingWindows: string[];
+  recommendedFormats: string[];
+  riskAlerts: string[];
+  providerUsed?: string;
+  latencyMs?: number;
+}
